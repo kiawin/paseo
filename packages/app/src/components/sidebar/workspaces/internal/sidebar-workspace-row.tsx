@@ -21,6 +21,7 @@ import {
 } from "@/components/sidebar/sidebar-workspace-row-content";
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
 import { useOpenKebabMenuVisibility } from "@/components/ui/use-open-kebab-menu-visibility";
+import { SidebarWorkspaceAgentRows } from "@/components/sidebar/workspace-agent-list";
 import { selectWorkspaceServiceSummary } from "@/components/sidebar/workspace-meta-row";
 import {
   SidebarWorkspaceTrailingContent,
@@ -121,9 +122,14 @@ function SidebarWorkspaceRowBound({
   const [isHidingWorkspace, setIsHidingWorkspace] = useState(false);
   const rename = useSidebarWorkspaceRename(workspace);
 
+  const unreadAgentId = workspace.agents.find((agent) => agent.status === "attention")?.agentId;
   const handleOpen = useCallback(() => {
-    openWorkspace({ serverId: workspace.serverId, workspaceId: workspace.workspaceId });
-  }, [openWorkspace, workspace.serverId, workspace.workspaceId]);
+    openWorkspace({
+      serverId: workspace.serverId,
+      workspaceId: workspace.workspaceId,
+      ...(unreadAgentId ? { target: { kind: "agent", agentId: unreadAgentId } } : {}),
+    });
+  }, [openWorkspace, unreadAgentId, workspace.serverId, workspace.workspaceId]);
 
   const redirectAfterArchive = useCallback(() => {
     redirectIfArchivingActiveWorkspace({
@@ -464,6 +470,7 @@ function SidebarWorkspaceRowInner({
               </SidebarWorkspaceRowContent>
               {feedback}
             </SidebarWorkspaceContextMenu>
+            <SidebarWorkspaceAgentRows workspace={workspace} />
           </View>
         );
       }}

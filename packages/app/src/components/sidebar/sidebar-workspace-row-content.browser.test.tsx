@@ -47,6 +47,7 @@ function makeWorkspace(): SidebarWorkspaceEntry {
     prHint: null,
     archiveHasUncommittedChanges: null,
     archiveUnpushedCommitCount: null,
+    agents: [],
     scripts: [],
     hasRunningScripts: false,
   };

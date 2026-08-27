@@ -9,6 +9,8 @@ export interface CollapsedProjectsState {
   collapsedPlugins: boolean;
   /** The Archived group starts closed, so what is remembered is that it was opened. */
   expandedArchived: boolean;
+  /** Per-workspace overrides for whether the agent sub-list is expanded. */
+  agentListOverrides: Map<string, boolean>;
 }
 
 export interface PersistedCollapsedProjects {
@@ -19,10 +21,10 @@ export interface PersistedCollapsedProjects {
   collapsedWorkspaces?: boolean;
   collapsedPlugins?: boolean;
   expandedArchived?: boolean;
+  agentListOverrides?: Record<string, boolean>;
 }
 
-// Not strict: a newer build saves sections this one does not know, and a strict schema would
-// throw away every folded project with them when someone goes back a version.
+// Keep unknown keys so an older build does not discard newer section preferences.
 export const PersistedCollapsedProjectsSchema: z.ZodType<PersistedCollapsedProjects> = z.object({
   collapsedProjectKeys: z.array(z.string()).optional(),
   collapsedWorkspaceGroupKeys: z.array(z.string()).optional(),
@@ -32,6 +34,7 @@ export const PersistedCollapsedProjectsSchema: z.ZodType<PersistedCollapsedProje
   collapsedWorkspaces: z.boolean().optional(),
   collapsedPlugins: z.boolean().optional(),
   expandedArchived: z.boolean().optional(),
+  agentListOverrides: z.record(z.string(), z.boolean()).optional(),
 });
 
 export function togglePinnedCollapsed(state: CollapsedProjectsState): CollapsedProjectsState {
@@ -76,6 +79,34 @@ export function toggleWorkspaceGroupCollapsed(
   return { ...state, collapsedWorkspaceGroupKeys: next };
 }
 
+/**
+ * Flip one workspace's agent sub-list. `expandedByDefault` comes from the display preference, so
+ * a toggle back to the default drops the override instead of pinning the value the user already
+ * had — otherwise changing the preference would leave stale rows behind.
+ */
+export function toggleAgentListExpanded(
+  state: CollapsedProjectsState,
+  workspaceKey: string,
+  expandedByDefault: boolean,
+): CollapsedProjectsState {
+  const current = state.agentListOverrides.get(workspaceKey) ?? expandedByDefault;
+  const next = new Map(state.agentListOverrides);
+  if (!current === expandedByDefault) {
+    next.delete(workspaceKey);
+  } else {
+    next.set(workspaceKey, !current);
+  }
+  return { ...state, agentListOverrides: next };
+}
+
+export function isAgentListExpanded(
+  state: Pick<CollapsedProjectsState, "agentListOverrides">,
+  workspaceKey: string,
+  expandedByDefault: boolean,
+): boolean {
+  return state.agentListOverrides.get(workspaceKey) ?? expandedByDefault;
+}
+
 export function setProjectCollapsed(
   state: CollapsedProjectsState,
   projectKey: string,
@@ -97,6 +128,7 @@ export function serializeCollapsedProjects(state: CollapsedProjectsState): {
   collapsedWorkspaces: boolean;
   collapsedPlugins: boolean;
   expandedArchived: boolean;
+  agentListOverrides: Record<string, boolean>;
 } {
   return {
     collapsedProjectKeys: Array.from(state.collapsedProjectKeys),
@@ -105,6 +137,7 @@ export function serializeCollapsedProjects(state: CollapsedProjectsState): {
     collapsedWorkspaces: state.collapsedWorkspaces,
     collapsedPlugins: state.collapsedPlugins,
     expandedArchived: state.expandedArchived,
+    agentListOverrides: Object.fromEntries(state.agentListOverrides),
   };
 }
 
@@ -129,13 +162,17 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
   const restoredWorkspaces = persisted.collapsedWorkspaces ?? current.collapsedWorkspaces;
   const restoredPlugins = persisted.collapsedPlugins ?? current.collapsedPlugins;
   const restoredArchived = persisted.expandedArchived ?? current.expandedArchived;
+  const restoredAgentListOverrides = persisted.agentListOverrides
+    ? new Map(Object.entries(persisted.agentListOverrides))
+    : current.agentListOverrides;
   if (
     areSetsEqual(current.collapsedProjectKeys, restoredProjects) &&
     areSetsEqual(current.collapsedWorkspaceGroupKeys, restoredWorkspaceGroups) &&
     current.collapsedPinned === restoredPinned &&
     current.collapsedWorkspaces === restoredWorkspaces &&
     current.collapsedPlugins === restoredPlugins &&
-    current.expandedArchived === restoredArchived
+    current.expandedArchived === restoredArchived &&
+    areOverridesEqual(current.agentListOverrides, restoredAgentListOverrides)
   ) {
     return current;
   }
@@ -147,7 +184,20 @@ export function mergePersistedCollapsedProjects<S extends CollapsedProjectsState
     collapsedWorkspaces: restoredWorkspaces,
     collapsedPlugins: restoredPlugins,
     expandedArchived: restoredArchived,
+    agentListOverrides: restoredAgentListOverrides,
   };
+}
+
+function areOverridesEqual(left: Map<string, boolean>, right: Map<string, boolean>): boolean {
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const [key, value] of left) {
+    if (right.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function deserializeCollapsedKeys(value: string[]): Set<string> {
