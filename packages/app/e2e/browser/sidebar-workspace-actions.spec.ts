@@ -361,6 +361,13 @@ async function expectStatus(
   ).toBeVisible();
 }
 
+async function revealMultiAgentWorkspaceStatus(page: Page, workspaceId: string): Promise<void> {
+  // Leave the row itself after dismissing the portaled menu. The disclosure replaces the
+  // status dot while the row is hovered.
+  await workspaceRow(page, workspaceId).hover();
+  await movePointerAwayFromWorkspaceHoverCard(page);
+}
+
 async function markAsUnread(page: Page, workspaceId: string): Promise<void> {
   await chooseReadAction(page, workspaceId, "Mark as unread");
   await expectStatus(page, workspaceId, "attention");
@@ -1095,12 +1102,12 @@ async function runDesktopMarkUnreadJourney(
     await expectStatus(page, subject.workspaceId, "done");
   });
 
-  await test.step("clicking a multi-agent workspace preserves its selected agent and leaves the other unread", async () => {
+  await test.step("clicking a multi-agent workspace opens and acknowledges its unread agent", async () => {
     await expect(
       page.getByTestId(`workspace-tab-agent_${subject.agentId}`).first(),
     ).toHaveAttribute("aria-selected", "true");
     await openWorkspaceFromSidebar(page, other.workspaceId);
-    await subject.client.createAgent({
+    const newest = await subject.client.createAgent({
       provider: "mock",
       cwd: subject.cwd,
       workspaceId: subject.workspaceId,
@@ -1108,21 +1115,29 @@ async function runDesktopMarkUnreadJourney(
       modeId: "load-test",
       model: "e2e-fast-stream",
     });
-    await markAsUnread(page, subject.workspaceId);
-    await openWorkspaceFromSidebar(page, subject.workspaceId);
-    await expect(
-      page.getByTestId(`workspace-tab-agent_${subject.agentId}`).first(),
-    ).toHaveAttribute("aria-selected", "true");
+    await expect
+      .poll(async () => (await subject.client.fetchAgent({ agentId: newest.id }))?.agent.status)
+      .toBe("idle");
+    await chooseReadAction(page, subject.workspaceId, "Mark as unread");
+    await revealMultiAgentWorkspaceStatus(page, subject.workspaceId);
     await expectStatus(page, subject.workspaceId, "attention");
+    await openWorkspaceFromSidebar(page, subject.workspaceId);
+    await expect(page.getByTestId(`workspace-tab-agent_${newest.id}`).first()).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await revealMultiAgentWorkspaceStatus(page, subject.workspaceId);
+    await expectStatus(page, subject.workspaceId, "done");
   });
 
   await test.step("workspace read actions follow the selected language", async () => {
-    await markAsRead(page, subject.workspaceId);
     await openWorkspaceFromSidebar(page, other.workspaceId);
     await switchToFrench(page);
     await chooseReadAction(page, subject.workspaceId, "Marquer comme non lu");
+    await revealMultiAgentWorkspaceStatus(page, subject.workspaceId);
     await expectStatus(page, subject.workspaceId, "attention");
     await chooseReadAction(page, subject.workspaceId, "Marquer comme lu");
+    await revealMultiAgentWorkspaceStatus(page, subject.workspaceId);
     await expectStatus(page, subject.workspaceId, "done");
   });
 }

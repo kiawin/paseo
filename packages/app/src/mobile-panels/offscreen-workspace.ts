@@ -1,6 +1,6 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useRouteLocationStore } from "@/navigation/route-location";
-import { useRunAfterWorkspaceSwitch } from "./switch-cover";
+import { useGetIsWorkspaceSwitchActive, useRunAfterWorkspaceSwitch } from "./switch-cover";
 
 type Subscribe = (notify: () => void) => () => void;
 
@@ -26,6 +26,14 @@ export function useOffscreenSubscription(subscribe: Subscribe): Subscribe {
 export function useOffscreenWorkspaceSelection() {
   const store = useRouteLocationStore();
   const subscribe = useOffscreenSubscription(store.subscribe);
-  const read = useCallback(() => store.getSnapshot().activeWorkspace, [store]);
+  const isSwitchActive = useGetIsWorkspaceSwitchActive();
+  const read = useMemo(() => {
+    let selection = store.getSnapshot().activeWorkspace;
+    return () => {
+      // Unrelated store updates can cause a render while route notifications are deferred.
+      if (!isSwitchActive()) selection = store.getSnapshot().activeWorkspace;
+      return selection;
+    };
+  }, [isSwitchActive, store]);
   return useSyncExternalStore(subscribe, read, read);
 }
