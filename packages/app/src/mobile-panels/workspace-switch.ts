@@ -37,8 +37,12 @@ export interface WorkspaceSwitchSnapshot {
   readonly content: FirstContent;
 }
 
+type WorkspaceSwitchRequest = ActiveWorkspaceSelection & {
+  target?: { kind: "agent"; agentId: string };
+};
+
 export interface WorkspaceSwitchCommand {
-  openWorkspace(destination: ActiveWorkspaceSelection): void;
+  openWorkspace(destination: WorkspaceSwitchRequest): void;
 }
 
 export interface WorkspaceSwitchController {
@@ -273,15 +277,19 @@ export interface WorkspaceSwitchCommandDeps {
   dismissKeyboard(): void;
   closeWorkspaceSidebar(): number;
   workspaceExists(destination: ActiveWorkspaceSelection): boolean;
-  navigateToWorkspace(destination: ActiveWorkspaceSelection): void;
+  navigateToWorkspace(destination: WorkspaceSwitchRequest): void;
 }
 
 export function createWorkspaceSwitchCommand(
   deps: WorkspaceSwitchCommandDeps,
 ): WorkspaceSwitchCommand {
   return {
-    openWorkspace(destination: ActiveWorkspaceSelection) {
+    openWorkspace(destination: WorkspaceSwitchRequest) {
       if (!destination.serverId) return;
+      if (destination.target) {
+        deps.navigateToWorkspace(destination);
+        return;
+      }
       const controller = deps.getController();
       const current = deps.getFocusedWorkspace();
       if (

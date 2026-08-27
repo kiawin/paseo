@@ -20,6 +20,10 @@ import {
   WorkspaceMetaRow,
   type WorkspaceServiceSummary,
 } from "@/components/sidebar/workspace-meta-row";
+import {
+  SidebarAgentListToggle,
+  useSidebarAgentListModel,
+} from "@/components/sidebar/workspace-agent-list";
 import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import { isHoverPointer } from "@/components/ui/menu/menu-pointer";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
@@ -155,6 +159,7 @@ export type SidebarWorkspaceRowSubject = Pick<
   | "waitingOn"
   | "heartbeatCount"
   | "prHint"
+  | "agents"
 >;
 
 // A selection checkbox while selecting, the project icon on rows that sit outside their project's
@@ -258,6 +263,10 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     settings: { workspaceTitleSource },
   } = useAppSettings();
   const workspaceLabel = resolveSidebarWorkspacePrimaryLabel({ workspace, workspaceTitleSource });
+  // Built once and handed to both the leading toggle and the meta line's count, which are two
+  // affordances for one action. Letting each build its own would mean a second store subscription
+  // per row for an answer the row already has.
+  const agentListModel = useSidebarAgentListModel(workspace);
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);
@@ -273,19 +282,21 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   return (
     <View style={styles.workspaceRowContent}>
       <View style={styles.workspaceRowMain}>
-        <View style={leadingStyle}>
-          <WorkspaceRowLeadingVisual
-            workspace={workspace}
-            isSelectionMode={isSelectionMode}
-            isBulkSelected={isBulkSelected}
-            leadingProjectName={leadingProjectName}
-            leadingProjectIconDataUri={leadingProjectIconDataUri}
-            backdrop={backdrop}
-            isLoading={isLoading}
-            isArchived={isArchived}
-            reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
-          />
-        </View>
+        <SidebarAgentListToggle model={agentListModel} isHovered={isHovered}>
+          <View style={leadingStyle}>
+            <WorkspaceRowLeadingVisual
+              workspace={workspace}
+              isSelectionMode={isSelectionMode}
+              isBulkSelected={isBulkSelected}
+              leadingProjectName={leadingProjectName}
+              leadingProjectIconDataUri={leadingProjectIconDataUri}
+              backdrop={backdrop}
+              isLoading={isLoading}
+              isArchived={isArchived}
+              reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
+            />
+          </View>
+        </SidebarAgentListToggle>
         <View style={styles.workspaceContentColumn}>
           <View style={styles.workspaceTitleRow}>
             {titleEditor ? (
@@ -314,8 +325,12 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
               hostBadge={hostBadge ?? null}
               prHint={workspace.prHint}
               serviceSummary={serviceSummary}
+              backdrop={backdrop}
               labels={labels}
               workspace={workspace}
+              agentCount={workspace.agents.length}
+              agentsExpanded={agentListModel.visible ? agentListModel.expanded : null}
+              onToggleAgents={agentListModel.toggle}
             />
           </View>
         </View>
