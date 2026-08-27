@@ -82,6 +82,7 @@ function toRowSubject(
     waitingOn: 0,
     heartbeatCount: 0,
     prHint: null,
+    agents: [],
   };
 }
 

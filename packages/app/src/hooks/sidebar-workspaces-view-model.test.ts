@@ -690,7 +690,7 @@ describe("shared sidebar workspace model", () => {
     expect(after.get("srv:two")).toBe(before.get("srv:two"));
   });
 
-  it("keeps the collection when a running agent's update leaves its workspace running", () => {
+  it("keeps the collection stable and reorders agents when one becomes most recent", () => {
     const model = buildSidebarWorkspacePlacementModel({
       projects: [project({ projectKey: "project", workspaceKeys: ["srv:ws"] })],
     });
@@ -732,7 +732,13 @@ describe("shared sidebar workspace model", () => {
       previousEntries,
     });
 
-    expect(nextEntries).toBe(previousEntries);
+    const previousEntry = previousEntries.get("srv:ws");
+    const nextEntry = nextEntries.get("srv:ws");
+
+    expect(nextEntries).not.toBe(previousEntries);
+    expect(previousEntry?.agents.map((entry) => entry.agentId)).toEqual(["second", "first"]);
+    expect(nextEntry?.agents.map((entry) => entry.agentId)).toEqual(["first", "second"]);
+    expect(nextEntry?.statusBucket).toBe(previousEntry?.statusBucket);
   });
 
   it("keeps a structurally disambiguated project key in status entries", () => {
