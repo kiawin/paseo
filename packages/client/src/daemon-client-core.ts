@@ -6228,7 +6228,7 @@ export class DaemonClientCore {
   }
 
   async getPaseoWorktreeList(
-    input: { cwd?: string; repoRoot?: string },
+    input: { cwd?: string; repoRoot?: string; scope?: "paseo" | "repo" },
     requestId?: string,
   ): Promise<PaseoWorktreeListPayload> {
     return this.sendCorrelatedSessionRequest({
@@ -6237,6 +6237,7 @@ export class DaemonClientCore {
         type: "paseo_worktree_list_request",
         cwd: input.cwd,
         repoRoot: input.repoRoot,
+        scope: input.scope,
       },
       responseType: "paseo_worktree_list_response",
     });
