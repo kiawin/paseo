@@ -243,8 +243,8 @@ export function useWorkspaceSwitchCommand(): WorkspaceSwitchCommand {
       },
       workspaceExists: ({ serverId, workspaceId }) =>
         selectWorkspaceExists(useSessionStore.getState(), serverId, workspaceId),
-      navigateToWorkspace: ({ serverId, workspaceId }) => {
-        navigateToWorkspace({ serverId, workspaceId });
+      navigateToWorkspace: (destination) => {
+        navigateToWorkspace(destination);
       },
     }),
   );

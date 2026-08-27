@@ -88,6 +88,7 @@ describe("mountHeartbeatSync", () => {
         id: `agent-${index}`,
         workspaceId: `ws-${index % 60}`,
         pendingPermissions: [],
+        updatedAt: new Date("2026-01-01T00:00:00Z"),
         turn,
         status,
       });
