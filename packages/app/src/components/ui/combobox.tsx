@@ -573,6 +573,9 @@ function OptionsList({
           {index > 0 && Boolean(options[index - 1]?.pinned) !== Boolean(opt.pinned) ? (
             <MenuSeparator testID="combobox-pinned-separator" />
           ) : null}
+          {opt.section && opt.section !== options[index - 1]?.section ? (
+            <Text style={styles.sectionLabel}>{opt.section}</Text>
+          ) : null}
           <OptionRow
             index={index}
             option={opt}
@@ -2109,6 +2112,16 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     outlineWidth: 0,
     outlineColor: "transparent",
+  },
+  // Headers sit between rows rather than sticking, because filtering can leave a
+  // section with no rows at all and a stuck header would outlive its group.
+  sectionLabel: {
+    paddingHorizontal: theme.spacing[3],
+    paddingTop: theme.spacing[3],
+    paddingBottom: theme.spacing[1],
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.xs,
+    fontWeight: "600",
   },
   comboboxItem: {
     flexDirection: "row",
