@@ -306,6 +306,9 @@ function BadgeDisplayMenuItem({
  * the sidebar surface. The real component, never a restyled copy — a preview that can drift
  * from the thing it previews is worse than no preview.
  */
+/** The preview has no workspace behind it, so its count never draws and nothing can be toggled. */
+const noop = () => {};
+
 function BadgePreview({
   host,
   resolvedIcon,
@@ -341,6 +344,10 @@ function BadgePreview({
         hostBadge={hostBadge}
         prHint={null}
         serviceSummary={null}
+        agentCount={0}
+        backdrop="surfaceSidebar"
+        agentsExpanded={null}
+        onToggleAgents={noop}
       />
     </View>
   );

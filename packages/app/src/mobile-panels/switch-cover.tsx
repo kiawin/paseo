@@ -222,8 +222,8 @@ export function useWorkspaceSwitchCommand(): WorkspaceSwitchCommand {
       },
       workspaceExists: ({ serverId, workspaceId }) =>
         selectWorkspaceExists(useSessionStore.getState(), serverId, workspaceId),
-      navigateToWorkspace: ({ serverId, workspaceId }) => {
-        navigateToWorkspace({ serverId, workspaceId });
+      navigateToWorkspace: (destination) => {
+        navigateToWorkspace(destination);
       },
     }),
   );
@@ -257,7 +257,7 @@ export function useRelinquishWorkspaceSwitch(): (workspace: WorkspaceRef) => voi
  * Returns a stable reader for whether any compact native workspace switch is active.
  * Never subscribes the caller to switch state.
  */
-function useGetIsWorkspaceSwitchActive(): () => boolean {
+export function useGetIsWorkspaceSwitchActive(): () => boolean {
   const controller = useContext(SwitchContext)?.controller ?? null;
   return useCallback(() => controller?.isActive() ?? false, [controller]);
 }
