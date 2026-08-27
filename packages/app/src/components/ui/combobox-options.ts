@@ -15,6 +15,11 @@ export interface ComboboxOptionModel {
   kind?: ComboboxOptionKind;
   /** Stays above the other options, set apart by a divider, even while searching. */
   pinned?: boolean;
+  /**
+   * Group label drawn above the first option carrying it. Options sharing a
+   * section must be adjacent — the header is emitted on change, not on lookup.
+   */
+  section?: string;
 }
 
 const SECONDARY_TEXT_FALLBACK_TIER = 99;
