@@ -20,6 +20,10 @@ import {
   WorkspaceMetaRow,
   type WorkspaceServiceSummary,
 } from "@/components/sidebar/workspace-meta-row";
+import {
+  SidebarAgentListToggle,
+  useSidebarAgentListModel,
+} from "@/components/sidebar/workspace-agent-list";
 import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import { isHoverPointer } from "@/components/ui/menu/menu-pointer";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
@@ -155,6 +159,8 @@ export type SidebarWorkspaceRowSubject = Pick<
   | "waitingOn"
   | "heartbeatCount"
   | "prHint"
+  | "agents"
+  | "agents"
 >;
 
 export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowContent({
@@ -206,6 +212,10 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     settings: { workspaceTitleSource },
   } = useAppSettings();
   const workspaceLabel = resolveSidebarWorkspacePrimaryLabel({ workspace, workspaceTitleSource });
+  // Built once and handed to both the leading toggle and the meta line's count, which are two
+  // affordances for one action. Letting each build its own would mean a second store subscription
+  // per row for an answer the row already has.
+  const agentListModel = useSidebarAgentListModel(workspace);
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);
@@ -218,39 +228,24 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     isArchiving: showArchiveIndicator,
   });
 
-  let leadingVisual: ReactNode;
-  if (isSelectionMode) {
-    leadingVisual = (
-      <WorkspaceSelectionCheckbox checked={isBulkSelected} workspaceKey={workspace.workspaceKey} />
-    );
-  } else if (leadingProjectName) {
-    leadingVisual = (
-      <ProjectStatusIndicator
-        iconDataUri={leadingProjectIconDataUri}
-        displayName={leadingProjectName}
-        projectViewKey={workspace.projectViewKey}
-        statusBucket={workspace.statusBucket}
-        backdrop={backdrop}
-        loading={isLoading}
-        archived={isArchived}
-        testID={`sidebar-row-project-icon-${workspace.workspaceKey}`}
-      />
-    );
-  } else {
-    leadingVisual = (
-      <WorkspaceStatusIndicator
-        bucket={workspace.statusBucket}
-        workspaceKind={workspace.workspaceKind}
-        loading={isLoading}
-        reserveIdleSpace={reserveIdleStatusIndicatorSpace}
-      />
-    );
-  }
+  const leadingVisual = renderWorkspaceLeadingVisual({
+    workspace,
+    isSelectionMode,
+    isBulkSelected,
+    leadingProjectName,
+    leadingProjectIconDataUri,
+    backdrop,
+    isLoading,
+    isArchived,
+    reserveIdleStatusIndicatorSpace,
+  });
 
   return (
     <View style={styles.workspaceRowContent}>
       <View style={styles.workspaceRowMain}>
-        <View style={leadingStyle}>{leadingVisual}</View>
+        <SidebarAgentListToggle model={agentListModel} isHovered={isHovered}>
+          <View style={leadingStyle}>{leadingVisual}</View>
+        </SidebarAgentListToggle>
         <View style={styles.workspaceContentColumn}>
           <View style={styles.workspaceTitleRow}>
             {titleEditor ? (
@@ -279,8 +274,12 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
               hostBadge={hostBadge ?? null}
               prHint={workspace.prHint}
               serviceSummary={serviceSummary}
+              backdrop={backdrop}
               labels={labels}
               workspace={workspace}
+              agentCount={workspace.agents.length}
+              agentsExpanded={agentListModel.visible ? agentListModel.expanded : null}
+              onToggleAgents={agentListModel.toggle}
             />
           </View>
         </View>
@@ -293,6 +292,49 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     </View>
   );
 });
+
+function renderWorkspaceLeadingVisual(input: {
+  workspace: SidebarWorkspaceRowSubject;
+  isSelectionMode: boolean;
+  isBulkSelected: boolean;
+  leadingProjectName: string | null;
+  leadingProjectIconDataUri: string | null;
+  backdrop: SidebarSurfaceBackdrop;
+  isLoading: boolean;
+  isArchived: boolean;
+  reserveIdleStatusIndicatorSpace: boolean;
+}): ReactNode {
+  if (input.isSelectionMode) {
+    return (
+      <WorkspaceSelectionCheckbox
+        checked={input.isBulkSelected}
+        workspaceKey={input.workspace.workspaceKey}
+      />
+    );
+  }
+  if (input.leadingProjectName) {
+    return (
+      <ProjectStatusIndicator
+        iconDataUri={input.leadingProjectIconDataUri}
+        displayName={input.leadingProjectName}
+        projectViewKey={input.workspace.projectViewKey}
+        statusBucket={input.workspace.statusBucket}
+        backdrop={input.backdrop}
+        loading={input.isLoading}
+        archived={input.isArchived}
+        testID={`sidebar-row-project-icon-${input.workspace.workspaceKey}`}
+      />
+    );
+  }
+  return (
+    <WorkspaceStatusIndicator
+      bucket={input.workspace.statusBucket}
+      workspaceKind={input.workspace.workspaceKind}
+      loading={input.isLoading}
+      reserveIdleSpace={input.reserveIdleStatusIndicatorSpace}
+    />
+  );
+}
 
 /** How the row's state weighs its title, leading visual and meta line. */
 function useRowTextStyles({
