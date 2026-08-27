@@ -31,6 +31,7 @@ function ws(
     scripts: [],
     hasRunningScripts: false,
     ...input,
+    agents: input.agents ?? [],
   };
 }
 
