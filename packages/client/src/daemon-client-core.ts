@@ -9232,6 +9232,11 @@ export class DaemonClientCore {
       );
     }
     this.waiters.clear();
+    // Binary downloads and flow-controlled uploads have no waiter once their RPC response
+    // has arrived. A lost connection must settle those transfers too.
+    for (const abort of Array.from(this.activeDownloadAborts.values())) abort(error);
+    this.activeDownloadAborts.clear();
+    for (const flow of Array.from(this.activeUploadFlows.values())) flow.cancel();
   }
 
   private toEvent(msg: SessionOutboundMessage): DaemonEvent | null {
