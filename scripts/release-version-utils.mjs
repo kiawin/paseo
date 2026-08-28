@@ -9,7 +9,7 @@ function assertInteger(value, label) {
   }
 }
 
-const betaPrereleasePattern = /^beta\.(?<beta>\d+)$/;
+const betaPrereleasePattern = /^beta\.(?<beta>\d+)(?:\.[0-9A-Za-z-]+\.g[0-9a-f]{7,40})?$/;
 const nightlyPrereleasePattern = /^nightly\.(?<date>\d{8})\.(?<build>[1-9]\d*)$/;
 export const NIGHTLY_VERSION_SOURCE = String.raw`\d+\.\d+\.\d+-nightly\.\d{8}\.[1-9]\d*`;
 

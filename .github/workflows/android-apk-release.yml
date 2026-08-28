@@ -33,6 +33,7 @@ env:
   SOURCE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
   CHECKOUT_REF: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.checkout_ref || (startsWith(github.event.inputs.tag, 'refs/tags/') && github.event.inputs.tag || format('refs/tags/{0}', github.event.inputs.tag))) || github.ref }}
   NIGHTLY_VERSION: ${{ github.event.inputs.nightly_version }}
+  APP_PACKAGE_PATH: "packages/app"
 
 jobs:
   ensure-release:
@@ -166,6 +167,25 @@ jobs:
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Set app package version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # eas.json sets no requireCommit, so eas-cli clones with --no-checkout
+          # and copies the working directory over it. This uncommitted stamp is
+          # what carries the tag's version into the cloud build; app.config.js
+          # reads it through getNativeReleaseVersion.
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const packageJsonPath = path.join(process.env.APP_PACKAGE_PATH, 'package.json');
+          const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
+          packageJson.version = process.env.RELEASE_VERSION;
+          fs.writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
+          NODE
 
       - name: Build Android APK on EAS
         id: eas_build
