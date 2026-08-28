@@ -74,6 +74,15 @@ import { useHostRuntimeClient, useHostRuntimeConnectionStatus } from "@/runtime/
 import { FileActionsContextMenuContent } from "@/components/file-actions-menu";
 import { ContextMenu, ContextMenuTrigger, useContextMenu } from "@/components/ui/context-menu";
 import { useFileExplorerActions } from "@/hooks/use-file-explorer-actions";
+import { useFileDownload } from "@/hooks/use-file-download";
+import { useFilePicker } from "@/hooks/use-file-picker";
+import { FileDropZone } from "@/components/file-drop/file-drop-zone";
+import { useFileDrop } from "@/components/file-drop/use-file-drop";
+import type { DroppedItem } from "@/components/file-drop/types";
+import type { PickedFile } from "@/attachments/picked-file";
+import type { SelectedFile } from "@/attachments/selected-file";
+import { getMimeTypeFromPath } from "@/attachments/file-types";
+import { useUploadStore } from "@/stores/upload-store";
 import {
   clearFileFilter,
   FileFilterField,
@@ -146,6 +155,8 @@ interface EntryRowActions {
   onRevealEntry?: (entry: ExplorerEntryRef) => void;
   revealTargetName?: string;
   onDownloadEntry: (entry: ExplorerEntryRef) => void;
+  onUploadFilesInto?: (path: string) => void;
+  onUploadFolderInto?: (path: string) => void;
   onAddToChat?: (path: string) => void;
   onOpenFileToSide?: (path: string) => void;
   onNewEntry?: (parentPath: string, kind: "file" | "directory") => void;
@@ -281,6 +292,20 @@ function EntryNameInputRow({
   );
 }
 
+function resolveTransferMenuActions(input: {
+  isDirectory: boolean;
+  supportsArchiveDownload: boolean;
+  onDownload: () => void;
+  onUploadFiles: () => void;
+  onUploadFolder: () => void;
+}) {
+  return {
+    onDownload: !input.isDirectory || input.supportsArchiveDownload ? input.onDownload : undefined,
+    onUploadFiles: input.isDirectory ? input.onUploadFiles : undefined,
+    onUploadFolder: input.isDirectory ? input.onUploadFolder : undefined,
+  };
+}
+
 function TreeRowItem({
   serverId,
   workspaceId,
@@ -300,6 +325,8 @@ function TreeRowItem({
   onRevealEntry,
   revealTargetName,
   onDownloadEntry,
+  onUploadFilesInto,
+  onUploadFolderInto,
   onAddToChat,
   onOpenFileToSide,
   onNewEntry,
@@ -313,6 +340,9 @@ function TreeRowItem({
   const showNameHover = useCallback(() => setIsHovered(true), []);
   const hideNameHover = useCallback(() => setIsHovered(false), []);
   const isDirectory = entry.kind === "directory";
+  const supportsArchiveDownload = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceFileTransfer === true,
+  );
   const isMatch = parentDirectory !== undefined;
   const dragSourceRef = useWorkspaceFileDragSource({
     enabled: !isDirectory,
@@ -362,6 +392,15 @@ function TreeRowItem({
   const handleDownload = useCallback(() => {
     onDownloadEntry(entry);
   }, [onDownloadEntry, entry]);
+
+  const handleUploadFiles = useCallback(
+    () => onUploadFilesInto?.(entry.path),
+    [entry.path, onUploadFilesInto],
+  );
+  const handleUploadFolder = useCallback(
+    () => onUploadFolderInto?.(entry.path),
+    [entry.path, onUploadFolderInto],
+  );
 
   const handleAddToChat = useCallback(() => {
     onAddToChat?.(entry.path);
@@ -443,7 +482,13 @@ function TreeRowItem({
         onCopyRelativePath={handleCopyRelativePath}
         onReveal={onRevealEntry ? handleReveal : undefined}
         revealTargetName={revealTargetName}
-        onDownload={handleDownload}
+        {...resolveTransferMenuActions({
+          isDirectory,
+          supportsArchiveDownload,
+          onDownload: handleDownload,
+          onUploadFiles: handleUploadFiles,
+          onUploadFolder: handleUploadFolder,
+        })}
         onAddToChat={onAddToChat ? handleAddToChat : undefined}
         onOpenToSide={!isDirectory && onOpenFileToSide ? handleOpenToSide : undefined}
         onRevealInFiles={onRevealInFiles ? handleRevealInFiles : undefined}
@@ -494,11 +539,23 @@ export function FileExplorerPane({
     duplicateEntry,
     deleteEntry,
     selectExplorerEntry,
+    uploadEntry,
+    refreshDirectory,
   } = useFileExplorerActions({
     workspace,
     workspaceRoot: normalizedWorkspaceRoot,
   });
   const toast = useToast();
+  const { pickFiles, pickDirectory } = useFilePicker();
+  const supportsFileTransfer = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceFileTransfer === true,
+  );
+  const startUploads = useUploadStore((state) => state.startUploads);
+  const downloadFile = useFileDownload({
+    serverId,
+    workspaceId,
+    workspaceRoot: normalizedWorkspaceRoot,
+  });
   const fileActions = useWorkspaceFileActions({
     workspace,
     workspaceRoot: normalizedWorkspaceRoot,
@@ -676,13 +733,55 @@ export function FileExplorerPane({
 
   const handleDownloadEntry = useCallback(
     (entry: ExplorerEntryRef) => {
-      if (entry.kind !== "file") {
-        return;
-      }
-      fileActions.download(entry.path);
+      downloadFile({ fileName: entry.name, path: entry.path });
     },
-    [fileActions],
+    [downloadFile],
   );
+
+  const runUploadInto = useCallback(
+    (parentPath: string, pick: () => Promise<Array<PickedFile | SelectedFile> | null>) => {
+      void (async () => {
+        try {
+          const picked = await pick();
+          if (!picked?.length) return;
+          const files: PickedFile[] = await Promise.all(
+            picked.map(async (file) => {
+              if ("bytes" in file) return file;
+              return {
+                fileName: file.fileName,
+                mimeType: file.mimeType,
+                bytes: await file.readBytes(null),
+              };
+            }),
+          );
+          await startUploads({
+            serverId,
+            scopeId: workspace.key,
+            parentPath,
+            files,
+            uploadEntry,
+            onUploaded: (path) => void refreshDirectory(path),
+          });
+        } catch (cause) {
+          toast.error(cause instanceof Error ? cause.message : t("uploads.failed"));
+        }
+      })();
+    },
+    [refreshDirectory, serverId, startUploads, t, toast, uploadEntry, workspace.key],
+  );
+  const handleUploadFilesInto = useCallback(
+    (path: string) => runUploadInto(path, pickFiles),
+    [pickFiles, runUploadInto],
+  );
+  const handleUploadFolderInto = useCallback(
+    (path: string) => runUploadInto(path, pickDirectory),
+    [pickDirectory, runUploadInto],
+  );
+  const handleDropFiles = useCallback(
+    (parentPath: string, files: PickedFile[]) => runUploadInto(parentPath, async () => files),
+    [runUploadInto],
+  );
+  const canDropIntoWorkspace = isWeb && supportsFileTransfer;
 
   const handleNewEntry = useCallback(
     (parentPath: string, kind: "file" | "directory") => {
@@ -999,6 +1098,8 @@ export function FileExplorerPane({
       onRevealEntry: fileActions.revealTargetName ? handleRevealEntry : undefined,
       revealTargetName: fileActions.revealTargetName ?? undefined,
       onDownloadEntry: handleDownloadEntry,
+      onUploadFilesInto: supportsFileTransfer ? handleUploadFilesInto : undefined,
+      onUploadFolderInto: supportsFileTransfer ? handleUploadFolderInto : undefined,
       onAddToChat,
       onOpenFileToSide,
       onNewEntry: fsEntryOpsEnabled ? handleNewEntry : undefined,
@@ -1008,10 +1109,13 @@ export function FileExplorerPane({
     }),
     [
       fileActions,
+      supportsFileTransfer,
       fsEntryDuplicateEnabled,
       fsEntryOpsEnabled,
       handleDeleteEntry,
       handleDownloadEntry,
+      handleUploadFilesInto,
+      handleUploadFolderInto,
       handleDuplicateEntry,
       handleEntryPress,
       handleNewEntry,
@@ -1150,38 +1254,46 @@ export function FileExplorerPane({
   }
 
   return (
-    <View
-      {...{
-        onContextMenu: (event: { preventDefault?: () => void }) => event.preventDefault?.(),
-      }}
-      style={styles.container}
-    >
-      <FileExplorerPaneContent
-        error={displayedError}
-        isCompact={isCompact}
-        workspace={workspace}
-        workspaceRoot={normalizedWorkspaceRoot}
-        filterQuery={filterQuery}
-        renderMatch={renderMatch}
-        showInitialLoading={showInitialLoading}
-        showBackFromError={showBackFromError}
-        listRows={listRows}
-        onNewEntryAtRoot={fsEntryOpsEnabled ? handleNewEntry : undefined}
-        currentSortLabel={currentSortLabel}
-        isRefreshFetching={isRefreshFetching}
-        treeListRef={treeListRef}
-        scrollbar={scrollbar}
-        onListLayout={revealScroll.onLayout}
-        onScrollToIndexFailed={revealScroll.onScrollToIndexFailed}
-        renderTreeRow={renderTreeRow}
-        handleSortCycle={handleSortCycle}
-        handleToggleHiddenFiles={handleToggleHiddenFiles}
-        handleRefresh={handleRefresh}
-        handleBackFromError={handleBackFromError}
-        handleRetry={handleRetry}
-        sortTriggerStyle={sortTriggerStyle}
-      />
-    </View>
+    <FileDropZone style={styles.container} disabled={!canDropIntoWorkspace}>
+      <View
+        {...{
+          onContextMenu: (event: { preventDefault?: () => void }) => event.preventDefault?.(),
+        }}
+        style={styles.container}
+      >
+        {canDropIntoWorkspace ? (
+          <ExplorerDropTarget
+            currentPath={explorerState?.currentPath ?? "."}
+            onDropFiles={handleDropFiles}
+          />
+        ) : null}
+        <FileExplorerPaneContent
+          error={displayedError}
+          isCompact={isCompact}
+          workspace={workspace}
+          workspaceRoot={normalizedWorkspaceRoot}
+          filterQuery={filterQuery}
+          renderMatch={renderMatch}
+          showInitialLoading={showInitialLoading}
+          showBackFromError={showBackFromError}
+          listRows={listRows}
+          onNewEntryAtRoot={fsEntryOpsEnabled ? handleNewEntry : undefined}
+          currentSortLabel={currentSortLabel}
+          isRefreshFetching={isRefreshFetching}
+          treeListRef={treeListRef}
+          scrollbar={scrollbar}
+          onListLayout={revealScroll.onLayout}
+          onScrollToIndexFailed={revealScroll.onScrollToIndexFailed}
+          renderTreeRow={renderTreeRow}
+          handleSortCycle={handleSortCycle}
+          handleToggleHiddenFiles={handleToggleHiddenFiles}
+          handleRefresh={handleRefresh}
+          handleBackFromError={handleBackFromError}
+          handleRetry={handleRetry}
+          sortTriggerStyle={sortTriggerStyle}
+        />
+      </View>
+    </FileDropZone>
   );
 }
 
@@ -1197,6 +1309,35 @@ function isFileExplorerRowTarget(target: unknown): boolean {
     return false;
   }
   return target.closest('[data-testid^="file-explorer-row-"]') !== null;
+}
+
+function ExplorerDropTarget({
+  currentPath,
+  onDropFiles,
+}: {
+  currentPath: string;
+  onDropFiles: (parentPath: string, files: PickedFile[]) => void;
+}) {
+  const handleGenericFiles = useCallback(
+    (items: DroppedItem[]) => {
+      void (async () => {
+        const picked: PickedFile[] = [];
+        for (const item of items) {
+          if (item.kind !== "web-file") continue;
+          picked.push({
+            fileName: item.file.name,
+            mimeType: item.file.type || getMimeTypeFromPath(item.file.name),
+            bytes: new Uint8Array(await item.file.arrayBuffer()),
+            relativePath: item.relativePath,
+          });
+        }
+        if (picked.length) onDropFiles(currentPath, picked);
+      })();
+    },
+    [currentPath, onDropFiles],
+  );
+  useFileDrop({ rawFiles: true, onGenericFiles: handleGenericFiles });
+  return null;
 }
 
 function RootCreationContextTarget({

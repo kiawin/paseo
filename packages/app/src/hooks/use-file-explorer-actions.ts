@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useSessionStore, type AgentFileExplorerState } from "@/stores/session-store";
 import {
   type DirectoryListingResult,
@@ -30,6 +31,7 @@ export function useFileExplorerActions({
   workspace: WorkspaceRef;
   workspaceRoot?: string | null;
 }) {
+  const { t } = useTranslation();
   const client = useSessionStore((state) => state.sessions[workspace.serverId]?.client ?? null);
   const normalizedWorkspaceRoot = useMemo(
     () => normalizeWorkspaceRoot(workspaceRoot),
@@ -80,6 +82,30 @@ export function useFileExplorerActions({
     [tree],
   );
 
+  const uploadEntry = useCallback(
+    async (input: {
+      path: string;
+      bytes: Uint8Array;
+      mimeType: string;
+      overwrite: "fail" | "replace" | "rename";
+    }) => {
+      if (!normalizedWorkspaceRoot) {
+        throw new Error(t("workspace.fileExplorer.states.unavailable"));
+      }
+      if (!client) {
+        throw new Error(t("workspace.terminal.hostDisconnected"));
+      }
+      return client.uploadEntry({ cwd: normalizedWorkspaceRoot, ...input });
+    },
+    [client, normalizedWorkspaceRoot, t],
+  );
+
+  const refreshDirectory = useCallback(
+    async (path: string) => {
+      await requestDirectoryListing(path, { recordHistory: false, setCurrentPath: false });
+    },
+    [requestDirectoryListing],
+  );
   const createEntry = useCallback(
     async (input: { parentPath: string; name: string; kind: "file" | "directory" }) => {
       if (!client || !normalizedWorkspaceRoot) {
@@ -172,6 +198,8 @@ export function useFileExplorerActions({
     requestDirectoryListing,
     invalidateDirectoryListings,
     reloadDirectoryBatch,
+    uploadEntry,
+    refreshDirectory,
     createEntry,
     renameEntry,
     duplicateEntry,
