@@ -64,7 +64,7 @@ Never run full workspace test suites or the full Playwright suite locally. Run o
 Playwright notes:
 
 - Wait for Metro `/status` to return `packager-status:running` and fetch the document's scripts before running specs. Set `EXPO_UNSTABLE_HEADLESS=1` so Expo does not download the native DevTools shell into temporary homes.
-- On Windows, spawn Node entrypoints through `process.execPath`, not `npx` or `.cmd` shims, and kill the process tree on teardown. The `asdf`-backed local Elixir relay stays POSIX-only.
+- On Windows, spawn Node entrypoints through `process.execPath`, not `npx` or `.cmd` shims, and kill the process tree on teardown. The local Elixir relay stays POSIX-only. It runs `mix` through mise, asdf, or a system install, whichever it finds first. The Erlang and Elixir versions come from the relay checkout's `.tool-versions`.
 - Tests that create projects or workspaces must delete those daemon records on close; deleting the temp directory alone leaks the record.
 
 ## Ad-hoc daemon testing
