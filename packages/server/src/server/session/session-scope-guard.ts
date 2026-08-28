@@ -422,6 +422,10 @@ const fsSingle = (msg: { cwd: string; path?: string }, ctx: SessionScopeResolver
 export const INBOUND_SCOPE_CHECKERS: {
   [T in SessionInboundMessage["type"]]: InboundChecker<T>;
 } = {
+  "fs.entry.download.request": fsSingle,
+  "fs.entry.upload.request": fsSingle,
+  "fs.transfer.ack": "unrestricted",
+  "fs.transfer.cancel": "unrestricted",
   "access.status.get.request": "unrestricted",
   "access.policy.set.request": "unrestricted",
   "access.accounts.list.request": "unrestricted",
@@ -842,6 +846,10 @@ type OutboundScopePolicy<T extends SessionOutboundMessage["type"]> =
 const OUTBOUND_FILTERS: {
   [T in SessionOutboundMessage["type"]]: OutboundScopePolicy<T>;
 } = {
+  "fs.entry.download.response": "unrestricted",
+  "fs.entry.upload.response": "unrestricted",
+  "fs.transfer.ack": "unrestricted",
+  "fs.transfer.cancel": "unrestricted",
   "access.account.avatar.get.response": "unrestricted",
   "access.account.avatar.set.response": "unrestricted",
   "access.account.revoke.response": "unrestricted",
