@@ -11,6 +11,7 @@ export type FileTransferOpcode = (typeof FileTransferOpcode)[keyof typeof FileTr
 export interface FileBeginMetadata {
   mime: string;
   size: number;
+  sizeKnown?: boolean;
   encoding: "utf-8" | "binary";
   modifiedAt: string;
   revision?: string;
@@ -71,6 +72,9 @@ function parseFileBeginMetadata(input: unknown): FileBeginMetadata | null {
   return {
     mime: record.mime,
     size: record.size,
+    ...(record.sizeKnown !== undefined && typeof record.sizeKnown === "boolean"
+      ? { sizeKnown: record.sizeKnown }
+      : {}),
     encoding: record.encoding,
     modifiedAt: record.modifiedAt,
     ...(record.revision !== undefined ? { revision: record.revision } : {}),

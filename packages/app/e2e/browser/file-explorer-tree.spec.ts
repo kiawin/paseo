@@ -1,8 +1,9 @@
+import { rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
-import { getE2EDaemonPort } from "../support/helpers/daemon-port";
+import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 import {
   getOrInstallDaemonWebSocketGate,
   type DaemonWebSocketGate,
@@ -23,6 +24,27 @@ import {
 import { gotoWorkspace } from "../support/helpers/launcher";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
 import { openChangesPanel } from "../support/helpers/workspace-tabs";
+import { parseWsJsonFrame } from "../support/helpers/ws-frames";
+
+async function removeEntryOnDownload(page: Page, filePath: string): Promise<void> {
+  const fileName = path.basename(filePath);
+  let removeOnDownload = true;
+  await page.routeWebSocket(daemonWsRoutePattern(), (browserSocket) => {
+    const serverSocket = browserSocket.connectToServer();
+    browserSocket.onMessage((frame) => {
+      const envelope = parseWsJsonFrame<{ message?: { type?: string; path?: string } }>(frame);
+      if (
+        removeOnDownload &&
+        envelope?.message?.type === "fs.entry.download.request" &&
+        envelope.message.path === fileName
+      ) {
+        removeOnDownload = false;
+        rmSync(filePath);
+      }
+      serverSocket.send(frame);
+    });
+  });
+}
 
 function filterInput(page: Page): Locator {
   return page.getByTestId("files-filter-input");
@@ -616,7 +638,7 @@ test.describe("file explorer context actions", () => {
     await expect(page.getByTestId("diff-file-0-revert")).toHaveCount(0);
   });
 
-  test("downloads a file over direct TCP with its original filename and bytes", async ({
+  test("downloads a file over the WebSocket with its original filename and bytes", async ({
     page,
   }, testInfo) => {
     const fileName = "rapport données.bin";
@@ -625,11 +647,7 @@ test.describe("file explorer context actions", () => {
     await gotoWorkspace(page, workspace.workspaceId);
     await openFileExplorer(page);
 
-    const daemonRequest = page.waitForRequest("**/api/files/download?*");
     const downloaded = await downloadFileFromExplorer(page, fileName);
-    const requestUrl = new URL((await daemonRequest).url());
-    expect(requestUrl.port).toBe(getE2EDaemonPort());
-    expect(requestUrl.searchParams.get("token")).toBeTruthy();
     expect(new URL(downloaded.url()).protocol).toBe("blob:");
     expect(downloaded.suggestedFilename()).toBe(fileName);
     const savedFile = testInfo.outputPath(fileName);
@@ -645,25 +663,15 @@ test.describe("file explorer context actions", () => {
     const filePath = path.join(workspace.workspaceDirectory, fileName);
     const source = Buffer.from([0, 1, 2, 255]);
     await writeFile(filePath, source);
+    await removeEntryOnDownload(page, filePath);
     await gotoWorkspace(page, workspace.workspaceId);
     await openFileExplorer(page);
     const workspaceUrl = page.url();
 
-    // The file disappears after the token is issued, so the real daemon answers 404.
-    await page.route(
-      "**/api/files/download?*",
-      async (route) => {
-        await rm(filePath);
-        await route.continue();
-      },
-      { times: 1 },
-    );
     await fileExplorerTree(page).getByText(fileName, { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Download", exact: true }).click();
 
-    await expect(
-      page.getByText("Failed to download file (HTTP 404).", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText(/ENOENT: .*removed-during-download\.bin/)).toBeVisible();
     expect(page.url()).toBe(workspaceUrl);
 
     await writeFile(filePath, source);
