@@ -1,8 +1,10 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { getHostRuntimeStore, useHosts } from "@/runtime/host-runtime";
+import { useHostFeature } from "@/runtime/host-features";
 import { useDownloadStore } from "@/stores/download-store";
 import { useSessionStore } from "@/stores/session-store";
+import { downloadPlatform } from "@/stores/download-platform";
 
 interface UseFileDownloadParams {
   serverId: string;
@@ -11,8 +13,8 @@ interface UseFileDownloadParams {
 }
 
 /**
- * Returns a stable callback that downloads a single file by its workspace-relative path. Pass
- * `cwd` for a file outside the workspace. Shared by the file explorer tree and the git diff
+ * Returns a stable callback that downloads a single workspace file by its
+ * workspace-relative path. Shared by the file explorer tree and the git diff
  * pane so both surfaces download through the same download-store pipeline instead
  * of duplicating the plumbing: the HTTP token download over a direct TCP connection,
  * the session socket over anything else.
@@ -64,7 +66,33 @@ export function useFileDownload({
     },
     [client, normalizedWorkspaceRoot, t],
   );
+  const downloadEntry = useCallback(
+    async (input: {
+      path: string;
+      sink: {
+        onBegin?: (metadata: { size: number; sizeKnown?: boolean }) => void;
+        onChunk: (chunk: Uint8Array) => void | Promise<void>;
+      };
+      signal?: AbortSignal;
+    }) => {
+      if (!normalizedWorkspaceRoot) {
+        throw new Error(t("workspace.fileExplorer.states.unavailable"));
+      }
+      if (!client) {
+        throw new Error(t("workspace.terminal.hostDisconnected"));
+      }
+      return client.downloadEntry({
+        cwd: normalizedWorkspaceRoot,
+        path: input.path,
+        sink: input.sink,
+        signal: input.signal,
+      });
+    },
+    [client, normalizedWorkspaceRoot, t],
+  );
+
   const startDownload = useDownloadStore((state) => state.startDownload);
+  const supportsBinaryTransfer = useHostFeature(serverId, "workspaceFileTransfer");
 
   return useCallback(
     ({ fileName, path, cwd }) => {
@@ -79,6 +107,8 @@ export function useFileDownload({
         daemonProfile,
         activeConnectionId: getHostRuntimeStore().getSnapshot(serverId)?.activeConnectionId ?? null,
         requestFileDownloadToken: (targetPath) => requestFileDownloadToken(targetPath, cwd),
+        downloadEntry: supportsBinaryTransfer && !cwd ? downloadEntry : undefined,
+        platform: downloadPlatform,
         readFile: (targetPath, maxBytes) => requestFileBytes(targetPath, maxBytes, cwd),
       });
     },
@@ -88,6 +118,8 @@ export function useFileDownload({
       requestFileDownloadToken,
       serverId,
       startDownload,
+      downloadEntry,
+      supportsBinaryTransfer,
       workspaceScopeId,
     ],
   );
