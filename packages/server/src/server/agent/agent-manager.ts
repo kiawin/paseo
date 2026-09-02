@@ -586,6 +586,21 @@ export interface AgentManagerOptions {
   onAgentAttention?: AgentAttentionCallback;
   onWorkspaceStateMayHaveChanged?: (params: { cwd: string }) => void;
   timeline?: AgentTimeline;
+  /**
+   * A completed tool call reported publishing a document to a URL of its own. Provider-agnostic
+   * on purpose: the hook fires on the `artifact` tool-call detail, so any provider that grows a
+   * publishing tool is captured without touching this class.
+   */
+  onExternalArtifactPublished?: (params: {
+    agentId: string;
+    workspaceId: string;
+    provider: AgentProvider;
+    callId: string;
+    url: string;
+    title: string | null;
+    /** Where the tool published from, when it said. Capture reads the document itself from it. */
+    filePath: string | null;
+  }) => void;
   terminalManager?: TerminalManager | null;
   mcpBaseUrl?: string;
   mcpTokenRegistry?: AgentMcpTokenRegistry;
@@ -1361,6 +1376,7 @@ export class AgentManager {
   private onAgentAttention?: AgentAttentionCallback;
   private onAgentArchived?: AgentArchivedCallback;
   private onWorkspaceStateMayHaveChanged?: (params: { cwd: string }) => void;
+  private onExternalArtifactPublished?: AgentManagerOptions["onExternalArtifactPublished"];
   private logger: Logger;
   private readonly rescueTimeouts: Required<AgentManagerRescueTimeouts>;
   private readonly beforeSteerUnavailableFallback?: AgentManagerOptions["beforeSteerUnavailableFallback"];
@@ -1378,10 +1394,11 @@ export class AgentManager {
     this.registry = options?.registry;
     this.onAgentAttention = options?.onAgentAttention;
     this.onWorkspaceStateMayHaveChanged = options?.onWorkspaceStateMayHaveChanged;
+    this.onExternalArtifactPublished = options?.onExternalArtifactPublished;
     this.mcpBaseUrl = options?.mcpBaseUrl ?? null;
     this.mcpTokenRegistry = options?.mcpTokenRegistry ?? new AgentMcpTokenRegistry();
     this.configurePaseoTools(options);
-    this.resolvePaseoToolPolicy = options.resolvePaseoToolPolicy ?? (() => undefined);
+    this.resolvePaseoToolPolicy = this.createPaseoToolPolicyResolver(options);
     this.resolveWorkspaceProjectResourceApproval = options.resolveWorkspaceProjectResourceApproval;
     this.appendSystemPrompt = options.appendSystemPrompt ?? "";
     this.logger = options.logger.child({ module: "agent", component: "agent-manager" });
@@ -1414,6 +1431,12 @@ export class AgentManager {
     this.paseoToolsEnabled = options.paseoToolsEnabled ?? true;
     this.paseoToolCatalogFactory = options.paseoToolCatalogFactory ?? null;
     this.hasActiveVoiceTools = options.hasActiveVoiceTools ?? (() => false);
+  }
+
+  private createPaseoToolPolicyResolver(
+    options: AgentManagerOptions,
+  ): (provider: AgentProvider) => ProviderPaseoToolsPolicy | undefined {
+    return options.resolvePaseoToolPolicy ?? (() => undefined);
   }
 
   registerClient(provider: AgentProvider, client: AgentClient): void {
@@ -3392,6 +3415,7 @@ export class AgentManager {
       const result = await this.timeline.reconcileProviderHistory({ agentId }, history.entries, {
         publish: (commits) => {
           for (const commit of commits) {
+            this.captureExternalArtifact(agentId, commit.row.item, agent.provider);
             this.publishTimelineEvent(agentId, historyEvent(agent.provider, commit), commit);
           }
         },
@@ -7818,6 +7842,7 @@ export class AgentManager {
 
       if (options?.fromHistory) {
         await this.timeline.append({ agentId: agent.id }, [toTimelineEntry({ ...event, item })]);
+        this.captureExternalArtifact(agent.id, item, event.provider);
         continue;
       }
 
@@ -8148,6 +8173,7 @@ export class AgentManager {
         publish: (commit) => {
           options?.onRecorded?.();
           this.publishTimelineEvent(agentId, event, commit);
+          this.captureExternalArtifact(agentId, item, provider);
           if (options?.notifyWaiters) this.notifyForegroundTurnWaiters(agentId, event);
           if (item.type === "user_message") {
             const agent = this.agents.get(agentId);
@@ -8259,7 +8285,6 @@ export class AgentManager {
     }
     this.emitState(agent);
   }
-
   private async recordSubmittedPrompt(
     agent: ActiveManagedAgent,
     prompt: AgentPromptInput,
