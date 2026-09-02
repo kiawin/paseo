@@ -31,6 +31,7 @@ import Check from "lucide-react-native/icons/check";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import X from "lucide-react-native/icons/x";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { useOpenUrlInWorkspaceBrowserTab } from "@/desktop/browser/open-in-workspace";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
 import {
   AssistantMessage,
@@ -106,7 +107,11 @@ import {
 } from "./bottom-anchor-controller";
 import { createAssistantImageOccurrenceKey } from "@/assistant-image/acquisition-cache";
 import { AssistantSelectionCopySurface } from "@/assistant-selection-copy/surface";
-import { AssistantFileLinkResolverProvider, createInlinePathOpener } from "@/assistant-file-links";
+import {
+  AssistantFileLinkResolverProvider,
+  AssistantLinkContextMenu,
+  createInlinePathOpener,
+} from "@/assistant-file-links";
 import { useOpenOutsideWorkspaceFolder } from "@/workspace/open-in-file-manager/outside-folder";
 import {
   createWorkspaceFileTabTarget,
@@ -492,7 +497,21 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     useEffect(() => {
       if (!isActive) inlinePathOpener.cancel();
       return () => inlinePathOpener.cancel();
-    }, [inlinePathOpener, isActive]);
+    }, [inlinePathOpener, isActive, agentId]);
+
+    // The workspace that owns this stream's tabs. Agent-message links open a browser tab
+    // here when the user has asked for that; `null` everywhere a workspace can't own one.
+    const workspaceTabKey = useMemo(
+      () =>
+        context.workspaceId
+          ? buildWorkspaceTabPersistenceKey({
+              serverId: resolvedServerId,
+              workspaceId: context.workspaceId,
+            })
+          : null,
+      [context.workspaceId, resolvedServerId],
+    );
+    const openUrlInBrowserTab = useOpenUrlInWorkspaceBrowserTab(workspaceTabKey);
     const handleInlinePathPress = useStableEvent(
       (target: InlinePathTarget, disposition: OpenFileDisposition) => {
         if (isActive) void inlinePathOpener.open(target, disposition);
@@ -775,23 +794,26 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             workspaceId={context.workspaceId}
             workspaceRoot={workspaceRoot}
             onOpenWorkspaceFile={handleInlinePathPress}
+            onOpenUrlInBrowserTab={openUrlInBrowserTab}
             toast={toast}
           >
-            <ChatFindExpansion messageId={getStreamItemMessageId(item)}>
-              {(renderFullContent) => (
-                <AssistantMessage
-                  renderFullContent={renderFullContent}
-                  occurrenceKey={createAssistantImageOccurrenceKey({ agentId, itemId: item.id })}
-                  message={item.text}
-                  timestamp={item.timestamp.getTime()}
-                  workspaceRoot={workspaceRoot}
-                  serverId={resolvedServerId}
-                  client={client}
-                  spacing={layoutItem.assistantSpacing}
-                  phase={layoutItem.phase}
-                />
-              )}
-            </ChatFindExpansion>
+            <AssistantLinkContextMenu>
+              <ChatFindExpansion messageId={getStreamItemMessageId(item)}>
+                {(renderFullContent) => (
+                  <AssistantMessage
+                    renderFullContent={renderFullContent}
+                    occurrenceKey={createAssistantImageOccurrenceKey({ agentId, itemId: item.id })}
+                    message={item.text}
+                    timestamp={item.timestamp.getTime()}
+                    workspaceRoot={workspaceRoot}
+                    serverId={resolvedServerId}
+                    client={client}
+                    spacing={layoutItem.assistantSpacing}
+                    phase={layoutItem.phase}
+                  />
+                )}
+              </ChatFindExpansion>
+            </AssistantLinkContextMenu>
           </AssistantFileLinkResolverProvider>
         );
       },
@@ -800,6 +822,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         client,
         context.workspaceId,
         handleInlinePathPress,
+        openUrlInBrowserTab,
         resolvedServerId,
         toast,
         workspaceRoot,
