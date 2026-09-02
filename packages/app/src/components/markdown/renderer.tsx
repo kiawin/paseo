@@ -27,6 +27,8 @@ import { useStableEvent } from "@/hooks/use-stable-event";
 import { useLeavePluginOverlay } from "@/plugins/overlay-leave";
 import { matchCommandLink, useAgentCommandHints, type CommandHints } from "@/agent-commands";
 import { useForgeShorthand } from "@/git/forge-shorthand";
+import { useOpenForgeLink } from "@/utils/use-link-behavior";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { classifyLink } from "@getpaseo/protocol/link-classification";
 import { pluginOverviewUrl } from "@getpaseo/protocol/plugin-overview";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -399,6 +401,14 @@ function MarkdownPartBody({
   const { markdown, imageSources, linkRecognition, linkSource, isBuiltInLink } = source;
   const { builtInLinkPattern } = source;
   const actions = useAssistantFileLinkActions();
+  const workspaceKey =
+    !httpsOnly && environment.serverId && environment.workspaceId
+      ? buildWorkspaceTabPersistenceKey({
+          serverId: environment.serverId,
+          workspaceId: environment.workspaceId,
+        })
+      : null;
+  const openForgeLink = useOpenForgeLink(workspaceKey);
   const { t } = useTranslation();
   const toast = useOptionalToast();
   // Read where the link is drawn: an overlay can open inside the surface that owns the matchers.
@@ -446,6 +456,12 @@ function MarkdownPartBody({
   );
   const linkMode = useCallback((link: LinkPressEvent) => linkModeOf(readLink(link)), [readLink]);
   const pressLink = useStableEvent((event: LinkPressEvent) => {
+    const forgeUrl =
+      !httpsOnly && event.sourceType === "text" ? activeForgeShorthand?.resolve(event.url) : null;
+    if (forgeUrl) {
+      openForgeLink(forgeUrl);
+      return;
+    }
     const link = readLink(event);
     if (link.kind === "web") {
       void openExternalUrl(link.url).catch((error) => {

@@ -31,7 +31,7 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { PrHint } from "@/git/use-pr-status-query";
-import { openExternalUrl } from "@/utils/open-external-url";
+import { useForgeLinkOpener } from "@/git/forge-link";
 import { copyToClipboard } from "@/utils/copy-to-clipboard";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -327,9 +327,10 @@ function ChecksSummaryPressable({
     t("workspace.git.pr.sections.checks"),
     t,
   );
+  const openForgeLink = useForgeLinkOpener();
   const handlePress = useCallback(() => {
-    void openExternalUrl(buildForgeChecksUrl(forge, url) ?? url);
-  }, [forge, url]);
+    openForgeLink(buildForgeChecksUrl(forge, url) ?? url);
+  }, [forge, openForgeLink, url]);
 
   const renderChildren = useCallback(
     ({ hovered }: { pressed: boolean; hovered?: boolean }) => (
@@ -362,12 +363,13 @@ function PrBadge({ hint, style }: { hint: PrHint; style?: StyleProp<ViewStyle> }
     event.stopPropagation();
   }, []);
 
+  const openForgeLink = useForgeLinkOpener();
   const handlePress = useCallback(
     (event: GestureResponderEvent) => {
       event.stopPropagation();
-      void openExternalUrl(hint.url);
+      openForgeLink(hint.url);
     },
-    [hint.url],
+    [hint.url, openForgeLink],
   );
 
   const handleHoverIn = useCallback(() => setIsHovered(true), []);

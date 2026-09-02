@@ -5,7 +5,9 @@ import { useTranslation } from "react-i18next";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import type { OpenFileDisposition } from "@/workspace/file-open";
 import { shouldRouteWorkspaceUrlToProxiedBrowser } from "@/desktop/browser/proxy";
-import { openExternalUrl } from "@/utils/open-external-url";
+import { isElectronRuntime } from "@/desktop/host";
+import { loadAppSettingsFromStorage } from "@/hooks/use-settings";
+import { openLink } from "@/utils/open-link";
 import { formatFileLinkTooltipPath } from "./tooltip-path";
 import { normalizeInlinePathTarget, type InlinePathTarget } from "./parse";
 import { resolveInlinePathDestination } from "./path-open";
@@ -24,6 +26,8 @@ import {
 export interface UseFileLinkResult {
   target: InlinePathTarget | null;
   tooltipPath: string | null;
+  /** Set when this link resolves to an external URL, which is the only kind with a destination choice. */
+  externalUrl: string | null;
   onHoverIn: () => void;
   onPress: () => void;
   open: (source: AssistantFileLinkSource, disposition: OpenFileDisposition) => void;
@@ -172,9 +176,17 @@ export function useFileLink(source: AssistantFileLinkSource): UseFileLinkResult 
   }, [query.data, resolution]);
 
   const tooltipPath = target ? formatFileLinkTooltipPath({ target, workspaceRoot }) : null;
+  const externalUrl = useMemo(
+    () =>
+      resolution.kind === "resolved" && resolution.value.kind === "external"
+        ? resolution.value.url
+        : null,
+    [resolution],
+  );
+
   return useMemo(
-    () => ({ target, tooltipPath, onHoverIn, onPress, open }),
-    [target, tooltipPath, onHoverIn, onPress, open],
+    () => ({ target, tooltipPath, externalUrl, onHoverIn, onPress, open }),
+    [target, tooltipPath, externalUrl, onHoverIn, onPress, open],
   );
 }
 
@@ -456,6 +468,9 @@ async function dispatchExternalUrl(input: {
   context: AssistantFileLinkResolverContextValue;
   openFailedMessage: string;
 }) {
+  // Read the preference before the staleness check so the check sees the config as it
+  // is after the await, not as it was when the press landed.
+  const settings = await loadAppSettingsFromStorage();
   const current = input.context.configRef.current;
   if (
     current.serverId !== input.capturedServerId ||
@@ -471,8 +486,14 @@ async function dispatchExternalUrl(input: {
     current.onOpenBrowserUrl(input.url);
     return;
   }
+  const openInBrowserTab = current.onOpenUrlInBrowserTab;
   try {
-    await openExternalUrl(input.url);
+    await openLink({
+      url: input.url,
+      behavior: settings.agentLinkBehavior,
+      isElectron: isElectronRuntime(),
+      openInBrowserTab,
+    });
   } catch (error) {
     console.warn("[AssistantFileLink] Failed to open external URL", error);
     current.toast?.show(input.openFailedMessage, { variant: "error" });

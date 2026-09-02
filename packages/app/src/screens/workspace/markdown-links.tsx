@@ -97,6 +97,7 @@ export function WorkspaceLinkEnvironment({
   paneWorkspace,
   onOpenWorkspaceFile,
   onOpenBrowserUrl,
+  onOpenUrlInBrowserTab,
   children,
 }: {
   serverId: string;
@@ -105,6 +106,7 @@ export function WorkspaceLinkEnvironment({
   paneWorkspace?: WorkspaceRef;
   onOpenWorkspaceFile?: (target: InlinePathTarget, disposition: OpenFileDisposition) => void;
   onOpenBrowserUrl?: (url: string) => void;
+  onOpenUrlInBrowserTab?: ((url: string) => void) | null;
   children: ReactNode;
 }) {
   const client = useHostRuntimeClient(serverId);
@@ -118,6 +120,7 @@ export function WorkspaceLinkEnvironment({
       workspaceRoot={getWorkspaceDirectory(descriptor) ?? undefined}
       onOpenWorkspaceFile={onOpenWorkspaceFile}
       onOpenBrowserUrl={onOpenBrowserUrl}
+      onOpenUrlInBrowserTab={onOpenUrlInBrowserTab}
       toast={toast}
     >
       <ForgeShorthandProvider
@@ -147,6 +150,9 @@ export function WorkspaceMarkdownLinks({
       paneWorkspace={workspace}
       onOpenWorkspaceFile={onOpenWorkspaceFile}
       onOpenBrowserUrl={commands.create.browserUrl}
+      onOpenUrlInBrowserTab={
+        commands.create.isBrowserSupported() ? commands.create.browserUrl : null
+      }
     >
       {children}
     </WorkspaceLinkEnvironment>

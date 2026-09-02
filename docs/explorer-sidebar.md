@@ -2,6 +2,11 @@
 
 Explorer is a dedicated dock/overlay for workspace tools; the side pane is an ordinary workspace pane created on demand.
 
+**Pull request links** and **Script service URLs** choose a browser. Pull request links default
+to the external browser and apply to the sidebar badge, PR panel, checks, pipelines, and comments.
+Opening in Paseo needs a workspace to own the tab, so links from workspace-free surfaces open
+externally.
+
 ## Compatibility & Ownership
 
 - Persisted layouts keep the literal `"explorer"` pane id and `explorerPaneIdByWorkspace`.

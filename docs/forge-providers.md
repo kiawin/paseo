@@ -10,6 +10,7 @@ A new forge is new files that implement the forge interfaces, plus one entry in 
 
 ## Forge-neutral rules
 
+- Forge pane contributions open links with `useForgeLinkOpener()` from `git/forge-link.tsx` to honor the pull request link preference.
 - Unknown or mismatched forge facts render neutrally. An old client must still show the change request.
 - Keep provider vocabulary out of the normalized check status. Refine it with shared traits.
 - `forgeSpecific.forge` names the facts family, not the brand. Forgejo and Codeberg emit `gitea`.

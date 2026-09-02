@@ -12,7 +12,7 @@ import {
   type ClientForgeViewModule,
   type PaneChecksSlotContext,
 } from "@/git/client-forge-module";
-import { openForgeUrl } from "@/git/open-forge-url";
+import { useForgeLinkOpener } from "@/git/forge-link";
 import { formatDuration } from "@/utils/time";
 import { COUNTED_CHECK_PRESENTATIONS } from "@/git/check-presentation";
 import { CheckPresentationIcon } from "@/git/check-presentation.view";
@@ -136,11 +136,12 @@ function GitLabPipelineSection({
     ],
     [surfaceStyles.hover],
   );
+  const openForgeLink = useForgeLinkOpener();
   const handleOpenPipeline = useCallback(() => {
     if (summary.url) {
-      void openForgeUrl(summary.url);
+      openForgeLink(summary.url);
     }
-  }, [summary.url]);
+  }, [openForgeLink, summary.url]);
 
   const sectionSummary = (
     <>
@@ -230,11 +231,12 @@ function PipelineJobRow({ job }: { job: CheckoutPipelineJob }) {
     ],
     [surfaceStyles.hover],
   );
+  const openForgeLink = useForgeLinkOpener();
   const handlePress = useCallback(() => {
     if (job.url) {
-      void openForgeUrl(job.url);
+      openForgeLink(job.url);
     }
-  }, [job.url]);
+  }, [job.url, openForgeLink]);
   const duration = formatPipelineDuration(job.durationSeconds);
   return (
     <Pressable onPress={handlePress} style={jobRowPressableStyle} disabled={!job.url}>
