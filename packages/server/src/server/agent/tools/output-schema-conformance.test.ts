@@ -14,8 +14,10 @@ import {
 } from "@getpaseo/protocol/browser-automation/rpc-schemas";
 import type { AgentProfile } from "@getpaseo/protocol/messages";
 import type { StoredSchedule } from "@getpaseo/protocol/schedule/types";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { join } from "node:path";
+import { ArtifactStore } from "../../artifact-store.js";
 import { createTempDirSync, removeTempDirSync } from "../../../test-utils/temp-dir.js";
 import { createTestLogger } from "../../../test-utils/test-logger.js";
 import { createTestProjectConfigStore } from "../../../test-utils/project-config-store.js";
@@ -673,6 +675,7 @@ function createConformanceDeps(options?: {
       get: () => ({ agentProfiles: [profile] }),
     } as PaseoToolHostDependencies["daemonConfigStore"],
     workspaceRegistry,
+    artifactStore: new ArtifactStore(join(REPO_CWD, "artifacts"), createTestLogger()),
     projectRegistry,
     workspaceScripts,
     terminalManager,
@@ -694,6 +697,7 @@ function createConformanceDeps(options?: {
 
 const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
   speak: { text: "Hello world" },
+  publish_artifact: { title: "Conformance artifact", html: "<p>Example</p>" },
   browser_list_hosts: {},
   browser_list_tabs: {},
   browser_new_tab: { url: "https://example.com" },

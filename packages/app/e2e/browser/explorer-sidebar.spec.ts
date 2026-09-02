@@ -164,7 +164,9 @@ async function closeOtherExplorerTabs(page: Page): Promise<void> {
   });
   await files.click({ button: "right", position: { x: 12, y: 13 } });
   const confirmation = page.waitForEvent("dialog").then((dialog) => {
-    expect(dialog.message()).toContain("close 1 tab");
+    // Two, not one: upstream's Explorer opens Files and Changes, and this fork adds Artifacts
+    // as a third default tab, so closing the others from Files closes Changes and Artifacts.
+    expect(dialog.message()).toContain("close 2 tab");
     return dialog.accept();
   });
   await page.getByRole("menuitem", { name: "Close other tabs", exact: true }).click();
@@ -198,7 +200,7 @@ async function reorderCompactExplorerTabs(page: Page): Promise<void> {
   await page.mouse.up();
   await expect
     .poll(() => readTabIds(explorer.getByTestId("workspace-tabs-row")))
-    .toEqual(["workspace-tab-changes_tree", "workspace-tab-files"]);
+    .toEqual(["workspace-tab-changes_tree", "workspace-tab-files", "workspace-tab-artifacts"]);
 }
 
 async function toggleCommentInMainEditor(page: Page): Promise<void> {
@@ -251,6 +253,15 @@ async function runExplorerPanelPluginJourney(
 
   await test.step("the + menu opens a workspace panel in Explorer", async () => {
     const menu = await openExplorerMenu(page);
+    // Singleton views already open in Explorer are absent from its launch menu.
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      /^Terminal/,
+      /^Diff/,
+      "Other review",
+      "Other review summary",
+      "Review",
+      "Review summary",
+    ]);
     await expect(menu.getByRole("menuitem", { name: "Review", exact: true })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Other review", exact: true })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Review summary", exact: true })).toBeVisible();

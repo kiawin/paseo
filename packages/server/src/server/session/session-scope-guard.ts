@@ -39,6 +39,7 @@ export interface SessionScopeResolver {
   getAgent(agentId: string): Promise<ScopedLocationTarget | undefined>;
   getAgentSync(agentId: string): ScopedLocationTarget | undefined;
   getAgentsByHandle(handle: AgentPersistenceHandle): Promise<readonly ScopedLocationTarget[]>;
+  getArtifactProjectId?(artifactId: string): Promise<string | undefined>;
   listActiveWorkspaceIdsForProject(projectId: string): Promise<readonly string[]>;
   getTerminal(terminalId: string): ScopedLocationTarget | undefined;
   getScheduleTarget(scheduleId: string): Promise<ScheduleScopeTarget | undefined>;
@@ -69,6 +70,7 @@ export interface SessionScopeResolverDeps {
    */
   peekWorkspacesAtSync(directories: readonly string[]): readonly WorkspaceScopeTarget[] | undefined;
   peekWorkspaceSync?(workspaceId: string): WorkspaceScopeTarget | undefined;
+  getArtifactProjectId?(artifactId: string): Promise<string | undefined>;
   getAgent(agentId: string): Promise<ScopedLocationTarget | undefined>;
   getAgentSync(agentId: string): ScopedLocationTarget | undefined;
   getAgentsByHandle(handle: AgentPersistenceHandle): Promise<readonly ScopedLocationTarget[]>;
@@ -232,6 +234,7 @@ export function createSessionScopeResolver(deps: SessionScopeResolverDeps): Sess
     refresh,
     getWorkspace,
     getAgent: deps.getAgent,
+    getArtifactProjectId: deps.getArtifactProjectId,
     getAgentSync: deps.getAgentSync,
     getAgentsByHandle: deps.getAgentsByHandle,
     listActiveWorkspaceIdsForProject: deps.listActiveWorkspaceIdsForProject,
@@ -413,6 +416,16 @@ const isTerminalVisible = (
   });
 };
 
+async function checkArtifactProject(
+  msg: { artifactId: string },
+  ctx: SessionScopeResolver,
+): Promise<ScopeCheckResult> {
+  const projectId = await ctx.getArtifactProjectId?.(msg.artifactId);
+  return projectId && ctx.allowsProjectId(projectId)
+    ? ALLOW
+    : deny("Artifact is outside session scope");
+}
+
 const fsSingle = (msg: { cwd: string; path?: string }, ctx: SessionScopeResolver) =>
   ctx.allowsCwdAndOptionalRelative(msg.cwd, msg.path)
     ? ALLOW
@@ -426,6 +439,14 @@ export const INBOUND_SCOPE_CHECKERS: {
   "fs.entry.upload.request": fsSingle,
   "fs.transfer.ack": "unrestricted",
   "fs.transfer.cancel": "unrestricted",
+  "artifact.list.request": loc,
+  "artifact.search.request": loc,
+  "artifact.entry.download.request": checkArtifactProject,
+  "artifact.delete.request": checkArtifactProject,
+  "artifact.pin.set.request": checkArtifactProject,
+  "artifact.archive.set.request": checkArtifactProject,
+  "artifact.rename.request": checkArtifactProject,
+  "artifact.publish.request": loc,
   "access.status.get.request": "unrestricted",
   "access.policy.set.request": "unrestricted",
   "access.accounts.list.request": "unrestricted",
@@ -850,6 +871,15 @@ const OUTBOUND_FILTERS: {
   "fs.entry.upload.response": "unrestricted",
   "fs.transfer.ack": "unrestricted",
   "fs.transfer.cancel": "unrestricted",
+  "artifact.list.response": "unrestricted",
+  "artifact.search.response": "unrestricted",
+  "artifact.entry.download.response": "unrestricted",
+  "artifact.delete.response": "unrestricted",
+  "artifact.pin.set.response": "unrestricted",
+  "artifact.archive.set.response": "unrestricted",
+  "artifact.rename.response": "unrestricted",
+  "artifact.publish.response": "unrestricted",
+  "artifact.changed": (msg, ctx) => (ctx.allowsProjectId(msg.payload.projectId) ? msg : null),
   "access.account.avatar.get.response": "unrestricted",
   "access.account.avatar.set.response": "unrestricted",
   "access.account.revoke.response": "unrestricted",
