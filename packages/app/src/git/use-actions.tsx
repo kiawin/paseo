@@ -24,8 +24,13 @@ import {
   type SyncRemotes,
 } from "@/git/policy";
 import { deriveMergeCapability } from "@/git/merge-capability";
+import { useOpenForgeLink } from "@/utils/use-link-behavior";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import {
+  useActiveWorkspaceSelection,
+  type ActiveWorkspaceSelection,
+} from "@/stores/navigation-active-workspace-store";
 import type { CheckoutPrMergeMethod } from "@getpaseo/protocol/messages";
-import { openExternalUrl } from "@/utils/open-external-url";
 import { useToast } from "@/contexts/toast-context";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
@@ -78,10 +83,6 @@ function renderForgePrIcon(forge: Forge): ReactElement {
 
 function forgeVocabulary(forge: Forge): { context: "mr" | undefined } {
   return { context: getForgePresentation(forge).changeRequestContext };
-}
-
-function openURLInNewTab(url: string): void {
-  void openExternalUrl(url);
 }
 
 function isActionDisabled(actionsDisabled: boolean, status: CheckoutGitActionStatus): boolean {
@@ -297,6 +298,17 @@ function useWorkspaceScreenArchiveController({
   };
 }
 
+/**
+ * Forge actions belong to the selected workspace only while it is on this host.
+ */
+function resolveForgeLinkWorkspaceKey(
+  serverId: string,
+  selection: ActiveWorkspaceSelection | null,
+): string | null {
+  if (!selection || selection.serverId !== serverId) return null;
+  return buildWorkspaceTabPersistenceKey({ serverId, workspaceId: selection.workspaceId });
+}
+
 export function useGitActions({
   serverId,
   workspaceId,
@@ -305,6 +317,10 @@ export function useGitActions({
 }: UseGitActionsInput): UseGitActionsResult {
   const { t } = useTranslation();
   const toast = useToast();
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  const openForgeLink = useOpenForgeLink(
+    resolveForgeLinkWorkspaceKey(serverId, activeWorkspaceSelection),
+  );
   const [postShipArchiveSuggested, setPostShipArchiveSuggested] = useState(false);
   const [shipDefault, setShipDefault] = useState<"merge" | "pr">("pr");
 
@@ -662,11 +678,11 @@ export function useGitActions({
 
   const handlePrAction = useCallback(() => {
     if (prStatus?.url) {
-      openURLInNewTab(prStatus.url);
+      openForgeLink(prStatus.url);
       return;
     }
     handleCreatePr();
-  }, [prStatus?.url, handleCreatePr]);
+  }, [prStatus?.url, handleCreatePr, openForgeLink]);
 
   // Build actions
   const gitActionsInput = useMemo<BuildGitActionsInput>(() => {

@@ -385,6 +385,9 @@ export const ru: TranslationResources = {
     actions: {
       copyQuote: "Копировать цитату",
       copyCode: "Скопировать код",
+      copyLink: "Копировать ссылку",
+      openLinkInBrowser: "Открыть в браузере",
+      openLinkInPaseo: "Открыть в браузере Paseo",
       copyTurn: "Скопировать ответ",
       copyMessage: "Копировать сообщение",
       forkMenu: "Форкнуть чат отсюда",
@@ -3019,6 +3022,15 @@ export const ru: TranslationResources = {
       serviceUrls: {
         options: {
           ask: "Спрашивать",
+          inApp: "В Paseo",
+          external: "Внешний браузер",
+        },
+      },
+      agentLinks: {
+        label: "Ссылки агента",
+        description: "Где открывать ссылки из сообщений агента",
+        accessibilityLabel: "Выберите, где открывать ссылки агента ({{value}})",
+        options: {
           inApp: "В Paseo",
           external: "Внешний браузер",
         },
