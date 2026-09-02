@@ -403,8 +403,7 @@ export class SessionDelivery {
     if (
       owner?.active &&
       owner.source.socket === socket &&
-      (BINARY_REPLY_REQUESTS.has(owner.request.type) ||
-        isWorkspaceFileTransferRequest(owner.request))
+      (BINARY_REPLY_REQUESTS.has(owner.request.type) || isFileTransferRequest(owner.request))
     )
       this.proofs.set(frame, owner);
   }
@@ -464,8 +463,12 @@ export class SessionDelivery {
   }
 }
 
-function isWorkspaceFileTransferRequest(request: SessionInboundMessage): boolean {
-  return request.type === "file_explorer_request" || request.type === "fs.entry.download.request";
+function isFileTransferRequest(request: SessionInboundMessage): boolean {
+  return (
+    request.type === "file_explorer_request" ||
+    request.type === "fs.entry.download.request" ||
+    request.type === "artifact.entry.download.request"
+  );
 }
 
 function withSubscriptionId<T extends SessionOutboundMessage>(
