@@ -3107,6 +3107,15 @@ export const fr: TranslationResources = {
           external: "Navigateur externe",
         },
       },
+      agentLinks: {
+        label: "Liens de l’agent",
+        description: "Où ouvrir les liens des messages de l’agent",
+        accessibilityLabel: "Sélectionner où s’ouvrent les liens de l’agent ({{value}})",
+        options: {
+          inApp: "DansPaseo",
+          external: "Navigateur externe",
+        },
+      },
       terminalScrollback: {
         label: "Historique du terminal",
         description: "Lignes conservées dans le tampon du terminal intégré",

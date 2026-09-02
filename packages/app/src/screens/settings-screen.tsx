@@ -64,6 +64,7 @@ import { SendingSection } from "@/screens/settings/general/sending-section";
 import {
   useAppSettings,
   useSettings,
+  type AgentLinkBehavior,
   type AppSettings,
   type Settings as EffectiveSettings,
 } from "@/hooks/use-settings";
@@ -308,13 +309,48 @@ function getActiveLocale(language: string | undefined): SupportedLocale {
   return parsed && parsed !== "system" ? parsed : "en";
 }
 
+function getAgentLinkBehaviorLabel(t: TFunction, value: AgentLinkBehavior): string {
+  const labels: Record<AgentLinkBehavior, string> = {
+    "in-app": t("settings.general.agentLinks.options.inApp"),
+    external: t("settings.general.agentLinks.options.external"),
+  };
+  return labels[value];
+}
+
+const AGENT_LINK_BEHAVIOR_VALUES: AgentLinkBehavior[] = ["external", "in-app"];
+
 // ---------------------------------------------------------------------------
 // Section components
 // ---------------------------------------------------------------------------
 
 interface GeneralSectionProps {
   settings: AppSettings;
+  isDesktopApp: boolean;
+  handleAgentLinkBehaviorChange: (behavior: AgentLinkBehavior) => void;
   handleLanguageChange: (language: AppLanguage) => void;
+}
+
+interface AgentLinkBehaviorMenuItemProps {
+  value: AgentLinkBehavior;
+  label: string;
+  selected: boolean;
+  onChange: (value: AgentLinkBehavior) => void;
+}
+
+function AgentLinkBehaviorMenuItem({
+  value,
+  label,
+  selected,
+  onChange,
+}: AgentLinkBehaviorMenuItemProps) {
+  const handleSelect = useCallback(() => {
+    onChange(value);
+  }, [onChange, value]);
+  return (
+    <DropdownMenuItem selected={selected} onSelect={handleSelect}>
+      {label}
+    </DropdownMenuItem>
+  );
 }
 
 interface LanguageMenuItemProps {
@@ -341,7 +377,12 @@ function LanguageMenuItem({ value, activeLocale, selected, onChange }: LanguageM
   );
 }
 
-function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps) {
+function GeneralSection({
+  settings,
+  isDesktopApp,
+  handleAgentLinkBehaviorChange,
+  handleLanguageChange,
+}: GeneralSectionProps) {
   const { t, i18n } = useTranslation();
   const activeLocale = getActiveLocale(i18n.language);
   const selectedLanguageOption = LANGUAGE_OPTIONS.find(
@@ -379,6 +420,34 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
           </DropdownMenu>
         </SettingsRow>
         {isNative ? null : <ShowSetupAgainRow />}
+        {isDesktopApp ? (
+          <SettingsRow
+            label={t("settings.general.agentLinks.label")}
+            hint={t("settings.general.agentLinks.description")}
+          >
+            <DropdownMenu>
+              <DropdownTrigger
+                accessibilityRole="button"
+                accessibilityLabel={t("settings.general.agentLinks.accessibilityLabel", {
+                  value: getAgentLinkBehaviorLabel(t, settings.agentLinkBehavior),
+                })}
+              >
+                {getAgentLinkBehaviorLabel(t, settings.agentLinkBehavior)}
+              </DropdownTrigger>
+              <DropdownMenuContent side="bottom" align="end" width={200}>
+                {AGENT_LINK_BEHAVIOR_VALUES.map((value) => (
+                  <AgentLinkBehaviorMenuItem
+                    key={value}
+                    value={value}
+                    label={getAgentLinkBehaviorLabel(t, value)}
+                    selected={settings.agentLinkBehavior === value}
+                    onChange={handleAgentLinkBehaviorChange}
+                  />
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SettingsRow>
+        ) : null}
         <PluginExecutionBypassRow />
         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
       </SettingsCard>
@@ -1546,6 +1615,19 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
     [settings.language, updateSettings],
   );
 
+  const handleAgentLinkBehaviorChange = useCallback(
+    (behavior: AgentLinkBehavior) => {
+      void updateSettings({ agentLinkBehavior: behavior });
+    },
+    [updateSettings],
+  );
+
+  const handleUseLegacyTerminalRendererChange = useCallback(
+    (useLegacyTerminalRenderer: boolean) => {
+      void updateSettings({ useLegacyTerminalRenderer });
+    },
+    [updateSettings],
+  );
   const handlePlaybackTest = useCallback(async () => {
     if (!voiceAudioEngine || isPlaybackTestRunning) {
       return;
@@ -1787,7 +1869,12 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
         case "general":
           return (
             <>
-              <GeneralSection settings={settings} handleLanguageChange={handleLanguageChange} />
+              <GeneralSection
+                settings={settings}
+                isDesktopApp={isDesktopApp}
+                handleAgentLinkBehaviorChange={handleAgentLinkBehaviorChange}
+                handleLanguageChange={handleLanguageChange}
+              />
               {isDesktopApp ? <IntegrationsSection /> : null}
             </>
           );

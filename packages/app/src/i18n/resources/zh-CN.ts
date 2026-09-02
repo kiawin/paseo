@@ -3003,6 +3003,15 @@ export const zhCN: TranslationResources = {
           external: "外部浏览器",
         },
       },
+      agentLinks: {
+        label: "Agent 链接",
+        description: "Agent 消息中的链接打开位置",
+        accessibilityLabel: "选择 Agent 链接的打开位置（{{value}}）",
+        options: {
+          inApp: "在 Paseo 中",
+          external: "外部浏览器",
+        },
+      },
       terminalScrollback: {
         label: "终端回滚",
         description: "内置终端缓冲区保留的行数",

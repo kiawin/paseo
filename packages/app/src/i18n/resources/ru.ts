@@ -3101,6 +3101,15 @@ export const ru: TranslationResources = {
           external: "Внешний браузер",
         },
       },
+      agentLinks: {
+        label: "Ссылки агента",
+        description: "Где открывать ссылки из сообщений агента",
+        accessibilityLabel: "Выберите, где открывать ссылки агента ({{value}})",
+        options: {
+          inApp: "В Paseo",
+          external: "Внешний браузер",
+        },
+      },
       terminalScrollback: {
         label: "Буфер прокрутки терминала",
         description: "Количество строк, сохраняемых во встроенном буфере терминала",

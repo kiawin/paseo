@@ -128,6 +128,7 @@ import type { CheckoutStatusPayload } from "@/git/use-status-query";
 import { useWorkspaceArchiveUndoRunning } from "@/workspace/archive-undo";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { createWorkspaceBrowser, getBrowserRecord } from "@/desktop/browser/store";
+import { useOpenUrlInWorkspaceBrowserTab } from "@/desktop/browser/open-in-workspace";
 import { getDesktopHost } from "@/desktop/host";
 import { buildProviderCommand } from "@/utils/provider-command-templates";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
@@ -1909,14 +1910,15 @@ function WorkspaceScreenContent({
     [commands, createTerminal],
   );
 
+  const openUrlInBrowserTab = useOpenUrlInWorkspaceBrowserTab(workspace.key);
   const handleOpenUrlInBrowserTab = useCallback(
     (url: string, request?: { sourceBrowserId?: string }) => {
-      if (!getIsElectron()) {
+      if (!request?.sourceBrowserId) {
+        openUrlInBrowserTab?.(url);
         return;
       }
-      const sourceRecord = request?.sourceBrowserId
-        ? getBrowserRecord(request.sourceBrowserId)
-        : null;
+      if (!getIsElectron()) return;
+      const sourceRecord = getBrowserRecord(request.sourceBrowserId);
       const { browserId } = createWorkspaceBrowser({
         initialUrl: url,
         profileSlug: sourceRecord?.profileSlug,
@@ -1924,7 +1926,7 @@ function WorkspaceScreenContent({
       });
       commands.tabs.open({ kind: "browser", browserId }, { placement: FOCUSED_PANE_PLACEMENT });
     },
-    [commands],
+    [commands, openUrlInBrowserTab],
   );
 
   useDesktopBrowserNewTabRequests({
@@ -3286,6 +3288,7 @@ function WorkspaceScreenContent({
         workspaceRoot={workspaceDirectory ?? undefined}
         onOpenWorkspaceFile={openMarkdownPath}
         onOpenBrowserUrl={handleOpenUrlInBrowserTab}
+        onOpenUrlInBrowserTab={openUrlInBrowserTab}
         toast={toast}
       >
         {renderedWorkspaceScreen}
