@@ -295,6 +295,7 @@ describe("reading the layout", () => {
       { panelId: "paseo/new_tab", paneId: "main" },
       { panelId: "paseo/files", paneId: "explorer" },
       { panelId: "paseo/changes", paneId: "explorer" },
+      { panelId: "paseo/artifacts", paneId: "explorer" },
     ]);
     expect(tab(layout, state.tabs[1].id).locations).toEqual(["explorer"]);
   });
