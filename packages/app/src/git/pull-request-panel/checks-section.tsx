@@ -6,7 +6,7 @@ import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import MessageSquarePlus from "lucide-react-native/icons/message-square-plus";
 import { Button } from "@/components/ui/button";
-import { openForgeUrl } from "@/git/open-forge-url";
+import { useForgeLinkOpener } from "@/git/forge-link";
 import { ICON_SIZE } from "@/styles/theme";
 import { classifyCheck, type CheckPresentation } from "@/git/check-presentation";
 import { CheckPresentationIcon } from "@/git/check-presentation.view";
@@ -182,9 +182,10 @@ function CheckRow({
   onAddLogsToChat: (check: PrPaneCheck) => void;
 }) {
   const { t } = useTranslation();
+  const openForgeLink = useForgeLinkOpener();
   const handlePress = useCallback(() => {
-    void openForgeUrl(check.url);
-  }, [check.url]);
+    openForgeLink(check.url);
+  }, [check.url, openForgeLink]);
   const handleAddLogsToChat = useCallback(
     (event: GestureResponderEvent) => {
       event.stopPropagation();

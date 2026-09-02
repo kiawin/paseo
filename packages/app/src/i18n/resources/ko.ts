@@ -3099,6 +3099,15 @@ export const ko: TranslationResources = {
           external: "외부 브라우저",
         },
       },
+      agentLinks: {
+        label: "에이전트 링크",
+        description: "에이전트 메시지의 링크를 열 위치",
+        accessibilityLabel: "에이전트 링크를 열 위치 선택({{value}})",
+        options: {
+          inApp: "Paseo에서",
+          external: "외부 브라우저",
+        },
+      },
       terminalScrollback: {
         label: "터미널 스크롤백",
         description: "내장 터미널 버퍼에 보관되는 줄 수",

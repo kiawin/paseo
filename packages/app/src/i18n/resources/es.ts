@@ -3085,6 +3085,15 @@ export const es: TranslationResources = {
           external: "Navegador externo",
         },
       },
+      agentLinks: {
+        label: "Enlaces del agente",
+        description: "Dónde abrir los enlaces de los mensajes del agente",
+        accessibilityLabel: "Selecciona dónde se abren los enlaces del agente ({{value}})",
+        options: {
+          inApp: "EnPaseo",
+          external: "Navegador externo",
+        },
+      },
       terminalScrollback: {
         label: "Historial de terminal",
         description: "Líneas mantenidas en el búfer de terminal incorporado",

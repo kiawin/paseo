@@ -3067,6 +3067,15 @@ export const ptBR: TranslationResources = {
           external: "Navegador externo",
         },
       },
+      agentLinks: {
+        label: "Links do agente",
+        description: "Onde abrir links das mensagens do agente",
+        accessibilityLabel: "Selecione onde os links do agente abrem ({{value}})",
+        options: {
+          inApp: "No Paseo",
+          external: "Navegador externo",
+        },
+      },
       terminalScrollback: {
         label: "Scrollback do terminal",
         description: "Linhas mantidas no buffer do terminal integrado",

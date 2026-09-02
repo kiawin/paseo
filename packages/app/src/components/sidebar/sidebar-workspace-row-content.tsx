@@ -27,8 +27,10 @@ import {
 import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import { isHoverPointer } from "@/components/ui/menu/menu-pointer";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
+import { ForgeLinkProvider } from "@/git/forge-link";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import {
   hasSidebarWorkspaceTrailing,
   type SidebarWorkspaceTrailing,
@@ -128,19 +130,26 @@ export function SidebarWorkspaceRowFrame({
     hoverHandlers,
   });
 
-  if (revealsWithoutHover) {
-    return content;
-  }
-
   return (
-    <WorkspaceHoverCard
-      workspace={workspace}
-      prHint={workspace.prHint}
-      isDragging={isDragging}
-      disabled={contextMenuOpen || isEditingTitle || isSelectionMode || showArchiveIndicator}
+    <ForgeLinkProvider
+      workspaceKey={buildWorkspaceTabPersistenceKey({
+        serverId: workspace.serverId,
+        workspaceId: workspace.workspaceId,
+      })}
     >
-      {content}
-    </WorkspaceHoverCard>
+      {revealsWithoutHover ? (
+        content
+      ) : (
+        <WorkspaceHoverCard
+          workspace={workspace}
+          prHint={workspace.prHint}
+          isDragging={isDragging}
+          disabled={contextMenuOpen || isEditingTitle || isSelectionMode || showArchiveIndicator}
+        >
+          {content}
+        </WorkspaceHoverCard>
+      )}
+    </ForgeLinkProvider>
   );
 }
 

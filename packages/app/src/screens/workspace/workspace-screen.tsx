@@ -133,6 +133,7 @@ import type { CheckoutStatusPayload } from "@/git/use-status-query";
 import { useWorkspaceArchiveUndoRunning } from "@/workspace/archive-undo";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { createWorkspaceBrowser, getBrowserRecord } from "@/desktop/browser/store";
+import { useOpenUrlInWorkspaceBrowserTab } from "@/desktop/browser/open-in-workspace";
 import { getDesktopHost } from "@/desktop/host";
 import { buildProviderCommand } from "@/utils/provider-command-templates";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
@@ -1936,14 +1937,15 @@ function WorkspaceScreenContent({
     [createTerminal, createWorkspaceTab, persistenceKey, replaceWorkspaceTabTarget],
   );
 
+  const openUrlInBrowserTab = useOpenUrlInWorkspaceBrowserTab(persistenceKey);
   const handleOpenUrlInBrowserTab = useCallback(
     (url: string, request?: { sourceBrowserId?: string }) => {
-      if (!persistenceKey || !getIsElectron()) {
+      if (!request?.sourceBrowserId) {
+        openUrlInBrowserTab?.(url);
         return;
       }
-      const sourceRecord = request?.sourceBrowserId
-        ? getBrowserRecord(request.sourceBrowserId)
-        : null;
+      if (!persistenceKey || !getIsElectron()) return;
+      const sourceRecord = getBrowserRecord(request.sourceBrowserId);
       const { browserId } = createWorkspaceBrowser({
         initialUrl: url,
         profileSlug: sourceRecord?.profileSlug,
@@ -1955,7 +1957,7 @@ function WorkspaceScreenContent({
         FOCUSED_PANE_PLACEMENT,
       );
     },
-    [openWorkspaceTabFocused, persistenceKey],
+    [openUrlInBrowserTab, openWorkspaceTabFocused, persistenceKey],
   );
 
   useDesktopBrowserNewTabRequests({
@@ -3627,6 +3629,7 @@ function WorkspaceScreenContent({
         workspaceRoot={workspaceDirectory ?? undefined}
         onOpenWorkspaceFile={openMarkdownPath}
         onOpenBrowserUrl={handleOpenUrlInBrowserTab}
+        onOpenUrlInBrowserTab={openUrlInBrowserTab}
         toast={toast}
       >
         {renderedWorkspaceScreen}
