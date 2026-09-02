@@ -3403,6 +3403,15 @@ export const ar: TranslationResources = {
           external: "متصفح خارجي",
         },
       },
+      agentLinks: {
+        label: "روابط الوكيل",
+        description: "مكان فتح الروابط في رسائل الوكيل",
+        accessibilityLabel: "حدد مكان فتح روابط الوكيل ({{value}})",
+        options: {
+          inApp: "في Paseo",
+          external: "متصفح خارجي",
+        },
+      },
       terminalScrollback: {
         label: "التمرير Terminal",
         description: "يتم الاحتفاظ بالخطوط في المخزن المؤقت الطرفي المدمج",

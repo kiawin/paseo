@@ -30,6 +30,7 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import Check from "lucide-react-native/icons/check";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import X from "lucide-react-native/icons/x";
+import { useOpenUrlInWorkspaceBrowserTab } from "@/desktop/browser/open-in-workspace";
 import {
   AssistantMessage,
   SpeakMessage,
@@ -528,7 +529,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     );
 
     const workspaceId = resolveStreamWorkspaceId({ context, workspace });
-    const workspaceRoot = context.cwd?.trim() || "";
+    const workspaceRoot = (context.cwd ?? "").trim();
     const agentHistoryPagination = useLoadOlderAgentHistory({
       serverId: resolvedServerId,
       agentId,
@@ -584,7 +585,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     useEffect(() => {
       if (!isActive) inlinePathOpener.cancel();
       return () => inlinePathOpener.cancel();
-    }, [inlinePathOpener, isActive]);
+    }, [inlinePathOpener, isActive, agentId]);
+
+    // The workspace that owns this stream's tabs. Agent-message links open a browser tab
+    // here when the user has asked for that; `null` everywhere a workspace can't own one.
+    const openUrlInBrowserTab = useOpenUrlInWorkspaceBrowserTab(workspace?.key);
     const handleInlinePathPress = useStableEvent(
       (target: InlinePathTarget, disposition: OpenFileDisposition) => {
         if (isActive) void inlinePathOpener.open(target, disposition);
@@ -871,13 +876,14 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     );
 
     const renderWithFileLinks = useCallback(
-      (children: ReactNode) => (
+      (children: ReactNode, browserTabOpener?: typeof openUrlInBrowserTab) => (
         <AssistantFileLinkResolverProvider
           client={client}
           serverId={resolvedServerId}
           workspace={workspace}
           workspaceRoot={workspaceRoot}
           onOpenWorkspaceFile={handleInlinePathPress}
+          onOpenUrlInBrowserTab={browserTabOpener}
           toast={toast}
         >
           {children}
@@ -904,9 +910,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
               />
             )}
           </ChatFindExpansion>,
+          openUrlInBrowserTab,
         );
       },
-      [agentId, client, renderWithFileLinks, resolvedServerId, workspaceRoot],
+      [agentId, client, openUrlInBrowserTab, renderWithFileLinks, resolvedServerId, workspaceRoot],
     );
 
     const renderSingleToolCallItem = useCallback(

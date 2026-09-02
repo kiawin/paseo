@@ -3370,6 +3370,15 @@ export const ja: TranslationResources = {
           external: "外部ブラウザ",
         },
       },
+      agentLinks: {
+        label: "エージェントのリンク",
+        description: "エージェントのメッセージ内のリンクを開く場所",
+        accessibilityLabel: "エージェントのリンクを開く場所を選択（{{value}}）",
+        options: {
+          inApp: "Paseoで",
+          external: "外部ブラウザ",
+        },
+      },
       terminalScrollback: {
         label: "ターミナルスクロールバック",
         description: "組み込みターミナルバッファに保持する行数",

@@ -3193,6 +3193,9 @@ export const fr: TranslationResources = {
             label: "Clic sur une pull request dans la barre latérale de l’explorateur",
             description: "Ouvrir les détails de la pull request à côté de Modifications",
           },
+          forgeLinks: {
+            label: "Cliquer sur un lien de demande de fusion ou de vérification",
+          },
           serviceUrls: {
             label: "Clic sur l’URL de service d’un script",
           },
@@ -3472,6 +3475,15 @@ export const fr: TranslationResources = {
         options: {
           ask: "Demander",
           inApp: "Dans Paseo",
+          external: "Navigateur externe",
+        },
+      },
+      agentLinks: {
+        label: "Liens de l’agent",
+        description: "Où ouvrir les liens des messages de l’agent",
+        accessibilityLabel: "Sélectionner où s’ouvrent les liens de l’agent ({{value}})",
+        options: {
+          inApp: "DansPaseo",
           external: "Navigateur externe",
         },
       },
