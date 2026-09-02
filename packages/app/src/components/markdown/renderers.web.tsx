@@ -18,9 +18,10 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { buildInternalLinkRoute } from "@getpaseo/protocol/internal-link";
 import { classifyLink } from "@getpaseo/protocol/link-classification";
 import { parseFileProtocolUrl } from "@/assistant-file-links/parse";
-import { useFileLink } from "@/assistant-file-links";
+import { useAssistantLinkContextMenu, useFileLink } from "@/assistant-file-links";
 import { MARKDOWN_COPY_RECOGNIZED_LINK_ATTRIBUTE } from "@/assistant-selection-copy/markup";
 import { getIsElectron } from "@/constants/platform";
+import { suppressNativeContextMenu } from "@/components/ui/context-menu";
 import { useForgeShorthand } from "@/git/forge-shorthand";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
@@ -93,11 +94,17 @@ function InteractiveWebLink({ link, anchorProps, children }: LinkRendererProps) 
   const forgeShorthand = useForgeShorthand();
   // A forge reference like `#12` carries its web URL so hover, copy and new-tab opens work.
   const forgeUrl = link.sourceType === "text" ? forgeShorthand?.resolve(link.url) : null;
-  const { tooltipPath, onHoverIn } = useFileLink(
+  const { tooltipPath, externalUrl, onHoverIn } = useFileLink(
     forgeUrl ? markdownLinkSource(forgeUrl) : markdownLinkSource(link.url, link.sourceType),
   );
   const tooltip = forgeUrl ?? tooltipPath;
   const resolvedHref = resolveWebAnchorHref(forgeUrl ?? anchorProps.href);
+  const openLinkMenu = useAssistantLinkContextMenu();
+  const handleContextMenu = useCallback((event: unknown) => {
+    if (!externalUrl || !openLinkMenu) return;
+    suppressNativeContextMenu(event);
+    openLinkMenu(externalUrl, event);
+  }, [externalUrl, openLinkMenu]);
   const [hovered, setHovered] = useState(false);
   const handleMouseEnter = useCallback(() => setHovered(true), []);
   const handleMouseLeave = useCallback(() => setHovered(false), []);

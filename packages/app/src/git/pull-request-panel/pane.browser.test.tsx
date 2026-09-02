@@ -27,11 +27,14 @@ const silentToasts: ToastApi = {
   error: () => {},
 };
 
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
   act(() => root?.unmount());
+  queryClient.clear();
   container?.remove();
   root = null;
   container = null;
@@ -71,11 +74,13 @@ const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 function renderPane(data: PrPaneData, insets = NO_INSETS) {
   act(() =>
     root?.render(
-      <SafeAreaInsetsContext.Provider value={insets}>
-        <ToastApiProvider api={silentToasts}>
-          <PullRequestPane serverId="server-1" cwd="/repo" data={data} activityLoading={false} />
-        </ToastApiProvider>
-      </SafeAreaInsetsContext.Provider>,
+      <QueryClientProvider client={queryClient}>
+        <SafeAreaInsetsContext.Provider value={insets}>
+          <ToastApiProvider api={silentToasts}>
+            <PullRequestPane serverId="server-1" cwd="/repo" data={data} activityLoading={false} />
+          </ToastApiProvider>
+        </SafeAreaInsetsContext.Provider>
+      </QueryClientProvider>,
     ),
   );
 }
@@ -302,7 +307,6 @@ describe("pull request pane Markdown safety and forge shorthand", () => {
   it("never calls client.readFile for local or UNC images across comments, reviews, and threads while keeping #123 and https links", async () => {
     const { reads, client: fakeClient } = createFakeFileReader();
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     container = document.createElement("div");
     container.style.height = "900px";
     container.style.width = "600px";

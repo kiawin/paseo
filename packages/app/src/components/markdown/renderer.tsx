@@ -1,10 +1,12 @@
 import { useEffect, memo, useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { EnrichedMarkdownText, type LinkPressEvent } from "react-native-enriched-markdown";
+import { EnrichedMarkdownText, type LinkLongPressEvent, type LinkPressEvent } from "react-native-enriched-markdown";
 import { withUnistyles } from "react-native-unistyles";
 import {
+  classifyAssistantFileLink,
   useAssistantFileLinkActions,
   useAssistantFileLinkEnvironment,
+  useAssistantLinkContextMenu,
   type AssistantFileLinkSource,
 } from "@/assistant-file-links";
 import { useStableEvent } from "@/hooks/use-stable-event";
@@ -203,7 +205,7 @@ type ReadMarkdownLink =
 /** The text view, with the long press its menu needs on native. */
 function MarkdownText(props: ComponentProps<typeof ThemedMarkdown> & { markdown: string }) {
   const longPress = useLinkMenuLongPress(props.markdown);
-  return <ThemedMarkdown {...props} {...longPress} />;
+  return <ThemedMarkdown {...longPress} {...props} onLinkLongPress={props.onLinkLongPress ?? longPress.onLinkLongPress} />;
 }
 
 function resolveHostImageContext(
@@ -249,6 +251,7 @@ const MarkdownPart = memo(function MarkdownPart({
   const httpsOnly = destinations === "https";
   const environment = useAssistantFileLinkEnvironment();
   const actions = useAssistantFileLinkActions();
+  const openForgeLink = useOpenLink("forge");
   const workspaceForgeShorthand = useForgeShorthand();
   const activeForgeShorthand = forgeShorthand ? workspaceForgeShorthand : null;
   const stabilizerRef = useRef<ReturnType<typeof createStreamingMarkdownStabilizer> | null>(null);
@@ -270,6 +273,7 @@ const MarkdownPart = memo(function MarkdownPart({
   const { t } = useTranslation();
   const toast = useOptionalToast();
   const [image, setImage] = useState<ImageLightboxSource | null>(null);
+  const openLinkMenu = useAssistantLinkContextMenu();
   // What a link is, for pressing it and for its menu alike.
   const readLink = useStableEvent(({ url, sourceType }: LinkPressEvent): ReadMarkdownLink => {
     if (streaming && url === PENDING_MARKDOWN_LINK) return { kind: "inert" };
@@ -285,6 +289,11 @@ const MarkdownPart = memo(function MarkdownPart({
     return { kind: "source", source: linkSource(url, sourceType) };
   });
   const pressLink = useStableEvent((event: LinkPressEvent) => {
+    const forgeUrl = event.sourceType === "text" ? activeForgeShorthand?.resolve(event.url) : null;
+    if (forgeUrl) {
+      void openForgeLink(forgeUrl);
+      return;
+    }
     const link = readLink(event);
     if (link.kind === "web") {
       void openExternalUrl(link.url).catch((error) => {
@@ -296,6 +305,10 @@ const MarkdownPart = memo(function MarkdownPart({
     } else if (link.kind === "source") {
       actions.open(link.source, "preferred");
     }
+  });
+  const longPressLink = useStableEvent((event: LinkLongPressEvent) => {
+    if (!openLinkMenu || classifyAssistantFileLink(event.url)?.kind !== "external") return;
+    openLinkMenu(event.url, event);
   });
   const describeLink = useStableEvent((pressed: LinkPressEvent): LinkMenuSubject | null => {
     const link = readLink(pressed);
@@ -346,6 +359,7 @@ const MarkdownPart = memo(function MarkdownPart({
                 // JS reveal owns pacing; native fade animation is a separate experiment.
                 streamingAnimation={false}
                 onLinkPress={pressLink}
+                onLinkLongPress={longPressLink}
                 onImagePress={pressImage}
                 renderers={isWeb ? WEB_RENDERERS : undefined}
               />

@@ -3,7 +3,11 @@ import { Fragment, useCallback, useMemo, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 import { Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Bot, ExternalLink, Folder, GitBranch, Globe } from "lucide-react-native";
+import Bot from "lucide-react-native/icons/bot";
+import ExternalLink from "lucide-react-native/icons/external-link";
+import Folder from "lucide-react-native/icons/folder";
+import GitBranch from "lucide-react-native/icons/git-branch";
+import Globe from "lucide-react-native/icons/globe";
 import {
   workspaceLabelKey,
   type WorkspaceLabelDefinition,
@@ -13,11 +17,11 @@ import { HostBadge, HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
 import { WorkspaceLabelChip, WORKSPACE_LABEL_CHIP_INSET } from "@/workspace-labels/chip";
 import type { PrHint } from "@/git/pr-hint";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
-import { openExternalUrl } from "@/utils/open-external-url";
 import {
   useSidebarAgentRows,
   useSidebarMetaPreferences,
 } from "@/components/sidebar/display-preferences/model";
+import { useForgeLinkOpener } from "@/git/forge-link";
 import type { Theme } from "@/styles/theme";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
@@ -340,12 +344,13 @@ function PullRequestItem({ hint }: { hint: PrHint }) {
   const [isHovered, setIsHovered] = useState(false);
   const presentation = getForgePresentation(normalizeForge(hint.forge));
 
+  const openForgeLink = useForgeLinkOpener();
   const handlePress = useCallback(
     (event: GestureResponderEvent) => {
       event.stopPropagation();
-      void openExternalUrl(hint.url);
+      openForgeLink(hint.url);
     },
-    [hint.url],
+    [hint.url, openForgeLink],
   );
   const handlePressIn = useCallback((event: GestureResponderEvent) => event.stopPropagation(), []);
   const handleHoverIn = useCallback(() => setIsHovered(true), []);
@@ -466,6 +471,9 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
     minWidth: 0,
   },
+  separator: { color: theme.colors.foregroundMuted },
+  separatorHovered: { color: theme.colors.foreground },
+  separatorSelected: { color: theme.colors.foreground },
   item: {
     flexDirection: "row",
     alignItems: "center",

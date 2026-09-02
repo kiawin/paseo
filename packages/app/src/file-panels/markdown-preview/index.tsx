@@ -1,4 +1,5 @@
 import { MarkdownOccurrenceContext } from "@/components/markdown/occurrence-context";
+import { AssistantLinkContextMenu } from "@/assistant-file-links";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { resolveMarkdownFileDirectory } from "@/components/markdown/image-source";
 import {
@@ -68,13 +69,15 @@ export function FileMarkdownPreview({
           relativePathBase={relativePathBase ?? undefined}
         >
           <MarkdownOccurrenceContext.Provider value={occurrenceContext}>
-            <MarkdownRenderer
-              text={document.body}
-              filePath={filePath}
-              workspaceRoot={workspaceRoot}
-              client={client}
-              serverId={serverId}
-            />
+            <AssistantLinkContextMenu>
+              <MarkdownRenderer
+                text={document.body}
+                filePath={filePath}
+                workspaceRoot={workspaceRoot}
+                client={client}
+                serverId={serverId}
+              />
+            </AssistantLinkContextMenu>
           </MarkdownOccurrenceContext.Provider>
         </AssistantFileLinkResolverProvider>
       </View>

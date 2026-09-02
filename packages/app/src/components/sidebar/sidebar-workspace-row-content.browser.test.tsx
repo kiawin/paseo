@@ -1,10 +1,12 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nextProvider } from "react-i18next";
 import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
+import { ToastProvider } from "@/contexts/toast-context";
 import { i18n } from "@/i18n/i18next";
 import { CompactViewportContext } from "@/shell-layout/viewport-context";
 import { SidebarWorkspaceRowFrame } from "./sidebar-workspace-row-content";
@@ -56,30 +58,39 @@ function makeWorkspace(): SidebarWorkspaceEntry {
 describe("SidebarWorkspaceRowFrame", () => {
   it("ignores touch pointerenter/pointerleave events and bypasses WorkspaceHoverCard when compact", async () => {
     const workspace = makeWorkspace();
+    const queryClient = new QueryClient();
     const states: boolean[] = [];
+
+    const frame = (
+      <View testID="frame-host">
+        <SidebarWorkspaceRowFrame workspace={workspace}>
+          {({ isHovered, hoverHandlers }) => {
+            states.push(isHovered);
+            return (
+              <View
+                testID="row-hover-target"
+                data-hovered={isHovered ? "true" : "false"}
+                {...hoverHandlers}
+              />
+            );
+          }}
+        </SidebarWorkspaceRowFrame>
+      </View>
+    );
 
     await act(async () => {
       root.render(
-        <I18nextProvider i18n={i18n}>
-          <SafeAreaProvider>
-            <CompactViewportContext.Provider value={true}>
-              <View testID="frame-host">
-                <SidebarWorkspaceRowFrame workspace={workspace}>
-                  {({ isHovered, hoverHandlers }) => {
-                    states.push(isHovered);
-                    return (
-                      <View
-                        testID="row-hover-target"
-                        data-hovered={isHovered ? "true" : "false"}
-                        {...hoverHandlers}
-                      />
-                    );
-                  }}
-                </SidebarWorkspaceRowFrame>
-              </View>
-            </CompactViewportContext.Provider>
-          </SafeAreaProvider>
-        </I18nextProvider>,
+        <QueryClientProvider client={queryClient}>
+          <I18nextProvider i18n={i18n}>
+            <ToastProvider>
+              <SafeAreaProvider>
+                <CompactViewportContext.Provider value={true}>
+                  {frame}
+                </CompactViewportContext.Provider>
+              </SafeAreaProvider>
+            </ToastProvider>
+          </I18nextProvider>
+        </QueryClientProvider>,
       );
     });
 
