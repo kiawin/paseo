@@ -1,5 +1,5 @@
-import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { promises as fs } from "node:fs";
+import type { JsonValue } from "@getpaseo/protocol/agent-types";
 
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -81,9 +81,9 @@ export const PersistedWorkspaceRecordSchema = z.object({
   // archive and recovery do not need the directory to still exist in order to
   // recover placement.
   worktreeRoot: z.string().nullable().default(null),
-  // Current base preserved across worktree deletion and restore. New branch-off
+  // Comparison base preserved across worktree deletion and restore. New branch-off
   // workspaces store the resolved ref (e.g. refs/remotes/upstream/main); legacy and
-  // PR checkout records may contain a bare branch name. Null means no recorded base.
+  // PR checkout records may contain a bare branch name. Ordinary checkouts use null.
   baseBranch: z
     .string()
     .nullable()
@@ -216,6 +216,7 @@ export interface ProjectRegistry {
   remove(projectId: string): Promise<void>;
   /** Central lifecycle seam for daemon-global project observers. */
   subscribeToMutations?(listener: (mutation: ProjectMutation) => void | Promise<void>): () => void;
+  subscribeToPendingRemoval?(listener: (projectId: string) => void | Promise<void>): () => void;
 }
 
 /**
@@ -331,7 +332,6 @@ class FileBackedRegistry<TRecord extends PersistedProjectRecord> {
     this.schema = options.schema;
     this.getId = options.getId;
     this.logger = options.logger.child({
-      module: "workspace-registry",
       component: options.component,
     });
     this.writeRecords = options.writeRecords ?? writeJsonFileAtomic;
@@ -472,6 +472,7 @@ export class FileBackedProjectRegistry
       project: PersistedProjectRecord | null;
     }) => void | Promise<void>
   >();
+  private readonly pendingRemovalListeners = new Set<(projectId: string) => void | Promise<void>>();
 
   constructor(
     filePath: string,
@@ -581,7 +582,25 @@ export class FileBackedProjectRegistry
     await this.notifyMutation({ kind: "archive", projectId, project });
   }
 
+  /**
+   * Runs before a project record is removed, and may refuse the removal by throwing.
+   *
+   * `subscribeToMutations` fires after the commit and swallows listener failures, which is right
+   * for publication but wrong for a cascade: a crash partway through leaves the project already
+   * gone, so nothing retries and whatever it owned is orphaned for good. Cascading from here
+   * makes the project record its own tombstone — the removal only completes once the cascade
+   * has, and until then the user's next delete runs it again.
+   */
+  subscribeToPendingRemoval(listener: (projectId: string) => void | Promise<void>): () => void {
+    this.pendingRemovalListeners.add(listener);
+    return () => this.pendingRemovalListeners.delete(listener);
+  }
+
   override async remove(projectId: string): Promise<void> {
+    if (!(await this.get(projectId))) return;
+    for (const listener of this.pendingRemovalListeners) {
+      await listener(projectId);
+    }
     const project = await this.removeIfPresent(projectId);
     if (!project) return;
     await this.notifyMutation({ kind: "remove", projectId, project: null });
@@ -592,7 +611,18 @@ export class FileBackedProjectRegistry
     projectId: string;
     project: PersistedProjectRecord | null;
   }): Promise<void> {
-    await Promise.all([...this.mutationListeners].map((listener) => listener(mutation)));
+    await Promise.all(
+      [...this.mutationListeners].map(async (listener) => {
+        try {
+          await listener(mutation);
+        } catch (error) {
+          // Matches the workspace registry: publication runs after the registry commit, so a
+          // failing listener must not report failure for a removal that already happened.
+          // Cascades reached from here have to be idempotent and retryable.
+          this.logger.error({ err: error, mutation }, "Project mutation listener failed");
+        }
+      }),
+    );
   }
 }
 
