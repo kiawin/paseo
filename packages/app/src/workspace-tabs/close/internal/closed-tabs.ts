@@ -40,6 +40,8 @@ export function isRecoverableClosedTabTarget(target: WorkspaceTabTarget): boolea
     case "changes_tree":
     case "files":
     case "pull_request":
+    case "artifacts":
+    case "artifact":
     case "file":
     case "working_diff":
     case "plugin":

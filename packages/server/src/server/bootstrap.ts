@@ -124,6 +124,8 @@ import {
   type AgentTimeline,
 } from "./agent/timeline/index.js";
 import { openDaemonDatabase, type DaemonDatabase } from "./database/index.js";
+import { ArtifactStore } from "./artifact-store.js";
+import { createExternalArtifactRecorder } from "./artifact-capture.js";
 import { AgentStorage } from "./agent/agent-storage.js";
 import { attachAgentStoragePersistence } from "./persistence-hooks.js";
 import { createAgentMcpServer, createPaseoMcpServer } from "./agent/mcp-server.js";
@@ -629,6 +631,27 @@ function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): Mutab
   return initialConfig;
 }
 
+/**
+ * Removes a project's artifacts when the project goes.
+ *
+ * Wired twice, on purpose, and idempotent both times. Before the commit the project record is
+ * the tombstone: a crash partway through leaves it in place, so the user's next delete retries
+ * the cascade instead of orphaning what it did not reach. After the commit sweeps anything a
+ * publish landed while the first pass was running.
+ */
+function subscribeArtifactCascade(
+  projectRegistry: FileBackedProjectRegistry,
+  artifactStore: ArtifactStore,
+): void {
+  projectRegistry.subscribeToPendingRemoval?.(async (projectId) => {
+    await artifactStore.deleteProject(projectId);
+  });
+  projectRegistry.subscribeToMutations?.(async (mutation) => {
+    if (mutation.kind !== "remove") return;
+    await artifactStore.deleteProject(mutation.projectId);
+  });
+}
+
 export async function createPaseoDaemon(
   config: PaseoDaemonConfig,
   rootLogger: Logger,
@@ -1066,6 +1089,7 @@ async function assemblePaseoDaemon({
     paseoHome: config.paseoHome,
     workspaceRegistry,
   });
+  const artifactStore = new ArtifactStore(path.join(config.paseoHome, "artifacts"), logger);
   const github = createGitHubService();
   const forgeResolver = createForgeResolver({
     createService: (forge) => (forge === "github" ? github : createForgeService(forge)),
@@ -1149,6 +1173,11 @@ async function assemblePaseoDaemon({
     registry: agentStorage,
     timeline,
     appendSystemPrompt: config.appendSystemPrompt,
+    onExternalArtifactPublished: createExternalArtifactRecorder({
+      artifactStore,
+      workspaceRegistry,
+      logger,
+    }),
     onWorkspaceStateMayHaveChanged: ({ cwd }) => {
       workspaceGitService.onWorkspaceStateMayHaveChanged(cwd);
     },
@@ -1219,6 +1248,8 @@ async function assemblePaseoDaemon({
     logger,
   });
   await workspaceLabelService.initialize();
+  await artifactStore.initialize();
+  subscribeArtifactCascade(projectRegistry, artifactStore);
   logger.info({ elapsed: elapsed() }, "Workspace registries bootstrapped");
   const teardownArchivedWorkspaceRuntime = (workspaceId: string): void => {
     void closeWorkspaceServiceTunnels(tunnelManager, workspaceId);
@@ -1881,6 +1912,7 @@ async function assemblePaseoDaemon({
       (runtime.callerAgentId ? agentManager.getPaseoToolPolicy(runtime.callerAgentId) : undefined),
     paseoHome: config.paseoHome,
     worktreesRoot: config.worktreesRoot,
+    artifactStore,
     callerAgentId: runtime.callerAgentId,
     enableVoiceTools: runtime.enableVoiceTools,
     voiceOnly: runtime.voiceOnly,
@@ -2294,6 +2326,7 @@ async function assemblePaseoDaemon({
               mcpServer,
               workspaceArchiveFactory,
               projectIconStore,
+              artifactStore,
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();
