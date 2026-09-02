@@ -89,6 +89,9 @@ import {
   AgentQueueCollection,
   ArchivedAgentHead,
   ArchivedWorkspaceHead,
+  downgradeArtifactStreamEvent,
+  downgradeArtifactSubagentUpdate,
+  downgradeArtifactToolDetail,
   serializeAgentStreamEvent,
   type AgentSnapshotPayload,
   type AgentAttachment,
@@ -294,6 +297,8 @@ import {
 import type { FileObserver } from "./file-explorer/observer.js";
 import type { ProjectConfigStore } from "../utils/paseo-config-file.js";
 import { WorkspaceFilesSession } from "./session/files/workspace-files-session.js";
+import { ArtifactsSession } from "./session/artifacts/artifacts-session.js";
+import type { ArtifactStore } from "./artifact-store.js";
 import { AgentConfigSession } from "./session/agent-config/agent-config-session.js";
 import { ProjectConfigSession } from "./session/project-config/project-config-session.js";
 import {
@@ -700,6 +705,7 @@ export interface SessionOptions {
   workspaceBaseBranch?: WorkspaceBaseBranchService;
   directorySync?: DirectorySyncService;
   workspaceLabelService?: WorkspaceLabelService;
+  artifactStore?: ArtifactStore;
   filesystem?: SessionFileSystem;
   scheduleService: ScheduleService;
   checkoutDiffManager: CheckoutDiffManager;
@@ -1149,6 +1155,7 @@ export class Session {
   private readonly usageSession: UsageSession;
   private readonly speechModelsSession: SpeechModelsSession;
   private readonly workspaceFilesSession: WorkspaceFilesSession;
+  private readonly artifactsSession: ArtifactsSession;
   private readonly agentConfigSession: AgentConfigSession;
   private readonly projectConfigSession: ProjectConfigSession;
   private readonly daemonSession: DaemonSession;
@@ -1192,6 +1199,7 @@ export class Session {
       workspaceRegistry,
       directorySync,
       workspaceLabelService,
+      artifactStore,
       filesystem,
       scheduleService,
       checkoutDiffManager,
@@ -1232,7 +1240,7 @@ export class Session {
     this.clientId = clientId;
     this.pluginId = options.pluginId;
     this.authorization = new SessionAuthorization(permissions, options.scope);
-    this.scopeResolver = this.createScopeResolver();
+    this.scopeResolver = this.createScopeResolver(artifactStore);
     this.accessService = options.accessService;
     this.getAccessCallerContext = options.getAccessCallerContext;
     this.getAuditOrigin = options.getAuditOrigin;
@@ -1313,6 +1321,7 @@ export class Session {
       fileObserver: this.workspaceFileObserver,
       logger: this.sessionLogger,
     });
+    this.artifactsSession = this.createArtifactsSession(artifactStore);
     this.agentManager = agentManager;
     this.agentStorage = agentStorage;
     this.projectRegistry = projectRegistry;
@@ -1898,9 +1907,15 @@ export class Session {
     }
   }
 
-  /** A socket going away must not strand the transfers it started. */
+  /** Fans a publish-driven invalidation out to whichever sockets have listed artifacts. */
+  publishArtifactChanged(projectId: string): void {
+    this.artifactsSession.broadcastChanged(projectId);
+  }
+
+  /** A socket going away must not strand the transfers it started, in either subsystem. */
   cancelWorkspaceTransfersForSource(source: object): void {
     this.workspaceFilesSession.cancelTransfersForSource(source);
+    this.artifactsSession.cancelTransfersForSource(source);
   }
 
   clearAgentTimelineSubscription(source: object): void {
@@ -2011,6 +2026,28 @@ export class Session {
     return source ? this.supportsForSource(capability, source) : this.supports(capability);
   }
 
+  private supportsArtifactToolDetail(source?: object): boolean {
+    return source
+      ? this.supportsForSource(CLIENT_CAPS.artifactToolDetail, source)
+      : this.supports(CLIENT_CAPS.artifactToolDetail);
+  }
+
+  private providerSubagentMessageForSource(
+    message: SessionOutboundMessage,
+    legacyMessage: SessionOutboundMessage,
+    source?: object,
+  ): SessionOutboundMessage {
+    return this.supportsArtifactToolDetail(source) ? message : legacyMessage;
+  }
+
+  /** The stream event as a connection can parse it, given what it advertised. */
+  private artifactCompatibleStreamEvent(
+    event: Extract<SessionOutboundMessage, { type: "agent_stream" }>["payload"]["event"],
+    supportsArtifactToolDetail: boolean,
+  ): Extract<SessionOutboundMessage, { type: "agent_stream" }>["payload"]["event"] {
+    return supportsArtifactToolDetail ? event : downgradeArtifactStreamEvent(event);
+  }
+
   private forwardAgentStream(
     event: Extract<AgentManagerEvent, { type: "agent_stream" }>,
     serializedEvent: Extract<SessionOutboundMessage, { type: "agent_stream" }>["payload"]["event"],
@@ -2028,16 +2065,25 @@ export class Session {
         },
       });
     }
-    const payload = this.buildAgentStreamPayload(event, serializedEvent);
+    const payloadFor = (source?: object) =>
+      this.buildAgentStreamPayload(
+        event,
+        this.artifactCompatibleStreamEvent(
+          serializedEvent,
+          this.supportsArtifactToolDetail(source),
+        ),
+      );
     const messageFor = (source?: object): SessionOutboundMessage => ({
       type: "agent_stream",
-      payload:
-        payload.epoch === undefined
+      payload: (() => {
+        const payload = payloadFor(source);
+        return payload.epoch === undefined
           ? payload
           : {
               ...payload,
               epoch: this.wireEpoch(payload.epoch, event.retirementCount ?? 0, source),
-            },
+            };
+      })(),
     });
     for (const subscription of this.timelineSubscriptions.values()) {
       const source = subscription.owner.source;
@@ -2766,6 +2812,7 @@ export class Session {
     message: SessionOutboundMessage,
     isProjectlessAgent: boolean,
   ): void {
+    const legacyArtifactMessage = downgradeArtifactSubagentUpdate(message);
     const delivered = new Set<object>();
     for (const subscription of this.eventSubscriptions.values()) {
       if (!subscription.events.has("agent.provider_subagents.update")) continue;
@@ -2778,7 +2825,15 @@ export class Session {
       )
         continue;
       subscription.owner.emit(
-        this.projectProviderSubagentMessageForSource(update, message, subscription.owner.source),
+        this.projectProviderSubagentMessageForSource(
+          update,
+          this.providerSubagentMessageForSource(
+            message,
+            legacyArtifactMessage,
+            subscription.owner.source,
+          ),
+          subscription.owner.source,
+        ),
       );
       delivered.add(subscription.owner.source);
     }
@@ -2787,7 +2842,12 @@ export class Session {
         this.supports(CLIENT_CAPS.providerSubagents) &&
         this.shouldDeliverProviderSubagentToSource(update, isProjectlessAgent)
       ) {
-        this.emit(this.projectProviderSubagentMessageForSource(update, message));
+        this.emit(
+          this.projectProviderSubagentMessageForSource(
+            update,
+            this.providerSubagentMessageForSource(message, legacyArtifactMessage),
+          ),
+        );
       }
       return;
     }
@@ -2801,7 +2861,11 @@ export class Session {
         continue;
       this.onMessageToSource(
         source,
-        this.projectProviderSubagentMessageForSource(update, message, source),
+        this.projectProviderSubagentMessageForSource(
+          update,
+          this.providerSubagentMessageForSource(message, legacyArtifactMessage, source),
+          source,
+        ),
       );
     }
   }
@@ -3402,9 +3466,10 @@ export class Session {
     return this.authorization.getScope();
   }
 
-  private createScopeResolver(): SessionScopeResolver {
+  private createScopeResolver(artifactStore?: ArtifactStore): SessionScopeResolver {
     return createSessionScopeResolver({
       authorization: this.authorization,
+      getArtifactProjectId: async (artifactId) => (await artifactStore?.get(artifactId))?.projectId,
       listProjects: async () =>
         (await this.projectRegistry.list()).map((project) => ({
           id: project.projectId,
@@ -3759,6 +3824,7 @@ export class Session {
       this.dispatchCheckoutMessage(msg) ??
       this.dispatchWorkspaceLifecycleMessage(msg) ??
       this.dispatchWorkspaceFileMessage(msg, source) ??
+      this.dispatchArtifactMessage(msg, source) ??
       this.dispatchProviderMessage(msg) ??
       this.dispatchOrchestrationSkillsMessage(msg) ??
       this.dispatchPluginDirectoryMessage(msg) ??
@@ -4658,6 +4724,55 @@ export class Session {
     }
   }
 
+  private createArtifactsSession(artifactStore: ArtifactStore | undefined): ArtifactsSession {
+    return new ArtifactsSession(
+      {
+        emit: (msg, source) => this.emitForSource(msg, source),
+        emitChanged: (msg, source) => this.publishToSource(source, msg),
+        emitBinary: (frame, source) => this.emitBinaryReply(frame, source),
+        hasBinaryChannel: () => this.onBinaryMessage !== null,
+        isActiveProject: async (projectId) => {
+          const project = await this.projectRegistry.get(projectId);
+          return project !== null && !project.archivedAt;
+        },
+      },
+      artifactStore ?? null,
+      this.sessionLogger,
+    );
+  }
+
+  private dispatchArtifactMessage(
+    msg: SessionInboundMessage,
+    source?: object,
+  ): Promise<void> | undefined {
+    switch (msg.type) {
+      case "artifact.list.request":
+        return this.artifactsSession.handleListRequest(msg, source);
+      case "artifact.search.request":
+        return this.artifactsSession.handleSearchRequest(msg, source);
+      case "artifact.entry.download.request":
+        if (this.workspaceFilesSession.hasTransfer(msg.requestId)) {
+          // Both subsystems see every ack and cancel, so one id cannot name two transfers.
+          this.sessionLogger.error(
+            { requestId: msg.requestId },
+            "Refused an artifact download reusing a workspace transfer id",
+          );
+          return undefined;
+        }
+        return this.artifactsSession.handleEntryDownloadRequest(msg, source);
+      case "artifact.delete.request":
+        return this.artifactsSession.handleDeleteRequest(msg, source);
+      case "artifact.pin.set.request":
+        return this.artifactsSession.handlePinSetRequest(msg, source);
+      case "artifact.rename.request":
+        return this.artifactsSession.handleRenameRequest(msg, source);
+      case "artifact.publish.request":
+        return this.artifactsSession.handlePublishRequest(msg, source);
+      default:
+        return undefined;
+    }
+  }
+
   private dispatchWorkspaceFileMessage(
     msg: SessionInboundMessage,
     source?: object,
@@ -4680,14 +4795,25 @@ export class Session {
       case "fs.entry.delete.request":
         return this.workspaceFilesSession.handleFileEntryDeleteRequest(msg);
       case "fs.entry.download.request":
+        if (this.artifactsSession.hasTransfer(msg.requestId)) {
+          this.sessionLogger.error(
+            { requestId: msg.requestId },
+            "Refused a workspace download reusing an artifact transfer id",
+          );
+          return undefined;
+        }
         return this.workspaceFilesSession.handleEntryDownloadRequest(msg, source);
       case "fs.entry.upload.request":
         return this.workspaceFilesSession.handleEntryUploadRequest(msg, source);
       case "fs.transfer.ack":
-        this.workspaceFilesSession.handleFileTransferAck(msg);
+        // requestIds are unique per session and both subsystems ignore ids they do not own,
+        // so flow control does not need to know which kind of transfer it is pacing.
+        this.workspaceFilesSession.handleFileTransferAck(msg, source);
+        this.artifactsSession.handleFileTransferAck(msg, source);
         return undefined;
       case "fs.transfer.cancel":
-        this.workspaceFilesSession.handleFileTransferCancel(msg);
+        this.workspaceFilesSession.handleFileTransferCancel(msg, source);
+        this.artifactsSession.handleFileTransferCancel(msg, source);
         return undefined;
       case "project_icon_request":
         return this.workspaceFilesSession.handleProjectIconRequest(msg);
@@ -7066,7 +7192,16 @@ export class Session {
       this.emitForSource(
         {
           type: "agent_stream",
-          payload: { agentId, event, timestamp: row.timestamp, seq: row.seq, epoch },
+          payload: {
+            agentId,
+            event: this.artifactCompatibleStreamEvent(
+              event,
+              this.supportsArtifactToolDetail(source),
+            ),
+            timestamp: row.timestamp,
+            seq: row.seq,
+            epoch,
+          },
         },
         source,
       );
@@ -11009,6 +11144,7 @@ export class Session {
       const entries = selectedTimeline.entries.filter((entry) =>
         this.supportsTimelineItem(entry.item, source),
       );
+      const supportsArtifactToolDetail = this.supportsArtifactToolDetail(source);
 
       const response: SessionOutboundMessage = {
         type: "fetch_agent_timeline_response",
@@ -11036,7 +11172,9 @@ export class Session {
             const payloadEntry = {
               // A row keeps the provider that wrote it; older rows have none.
               provider: entry.provider ?? historyProvider,
-              item: entry.item,
+              item: supportsArtifactToolDetail
+                ? entry.item
+                : downgradeArtifactToolDetail(entry.item),
               timestamp: entry.timestamp,
               seqStart: entry.seqStart,
               seqEnd: entry.seqEnd,
@@ -11612,6 +11750,7 @@ export class Session {
         },
       );
       const rows = timeline.rows.filter((row) => this.supportsTimelineItem(row.item, source));
+      const supportsArtifactToolDetail = this.supportsArtifactToolDetail(source);
       this.emitForSource(
         {
           type: "agent.provider_subagents.timeline.get.response",
@@ -11636,7 +11775,9 @@ export class Session {
             descriptor,
             rows: supportsProjection
               ? rows.map((row) => ({
-                  item: row.item,
+                  item: supportsArtifactToolDetail
+                    ? row.item
+                    : downgradeArtifactToolDetail(row.item),
                   timestamp: row.timestamp,
                   seq: row.seqEnd,
                   seqStart: row.seqStart,
@@ -12808,6 +12949,8 @@ export class Session {
     this.checkoutSession.cleanup();
 
     this.workspaceObservation.dispose();
+    this.workspaceFilesSession.dispose();
+    this.artifactsSession.dispose();
   }
 }
 
@@ -12916,9 +13059,27 @@ function sessionEventCategory(message: SessionOutboundMessage): SessionEventSubs
     case "activity_log":
     case "hub.execution.agent.update":
     case "hub.execution.agent.stream":
+    case "artifact.changed":
       return message.type;
     case "status":
       return statusEventCategory(message.payload.status);
+    default:
+      return null;
+  }
+}
+
+function statusEventCategory(
+  status: Extract<SessionOutboundMessage, { type: "status" }>["payload"]["status"],
+): SessionEventSubscription | null {
+  switch (status) {
+    case "server_info":
+      return "status.server_info";
+    case "daemon_config_changed":
+      return "status.daemon_config_changed";
+    case "plugin_catalog_changed":
+      return "status.plugin_catalog_changed";
+    case "plugin_settings_changed":
+      return "status.plugin_settings_changed";
     default:
       return null;
   }
