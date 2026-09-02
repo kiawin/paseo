@@ -3129,6 +3129,9 @@ export const ru: TranslationResources = {
             label: "Нажатие на pull request в панели проводника",
             description: "Открывать сведения о pull request рядом с панелью изменений",
           },
+          forgeLinks: {
+            label: "Нажатие на ссылку запроса на слияние или проверки",
+          },
           serviceUrls: {
             label: "Нажатие на URL сервиса скрипта",
           },
@@ -3407,6 +3410,15 @@ export const ru: TranslationResources = {
       serviceUrls: {
         options: {
           ask: "Спрашивать",
+          inApp: "В Paseo",
+          external: "Внешний браузер",
+        },
+      },
+      agentLinks: {
+        label: "Ссылки агента",
+        description: "Где открывать ссылки из сообщений агента",
+        accessibilityLabel: "Выберите, где открывать ссылки агента ({{value}})",
+        options: {
           inApp: "В Paseo",
           external: "Внешний браузер",
         },

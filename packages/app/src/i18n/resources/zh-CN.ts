@@ -3044,6 +3044,9 @@ export const zhCN: TranslationResources = {
             label: "点击资源管理器侧边栏中的拉取请求",
             description: "在更改旁打开拉取请求详情",
           },
+          forgeLinks: {
+            label: "点击拉取请求或检查链接",
+          },
           serviceUrls: {
             label: "点击脚本的服务 URL",
           },
@@ -3306,6 +3309,15 @@ export const zhCN: TranslationResources = {
       serviceUrls: {
         options: {
           ask: "询问",
+          inApp: "在 Paseo 中",
+          external: "外部浏览器",
+        },
+      },
+      agentLinks: {
+        label: "智能体链接",
+        description: "Agent 消息中的链接打开位置",
+        accessibilityLabel: "选择 智能体链接的打开位置（{{value}}）",
+        options: {
           inApp: "在 Paseo 中",
           external: "外部浏览器",
         },
