@@ -42,6 +42,8 @@ Terminal replay intentionally drops JSON-era apps (requires app v0.1.81 or newer
 - Legacy slots at the daemon are keyed by physical socket so an old connection cannot replace a modern sibling sharing the same logical client ID.
 - `workspace_setup_observation` clients never request details via the legacy session event category. Broadcast-era hosts require an update before wire silence is guaranteed.
 
+When an older client cannot render an artifact tool detail, use the `artifactToolDetail` capability to downgrade it to `plain_text` on every timeline delivery path. Cover both directions in `wire-compat.test.ts`.
+
 ## RPC naming
 
 - New session RPCs use dotted names ending in direction: `domain.namespace.verb.(request|response)`. Use verbs (prefix reads with `get_`). Never use slashes or add new flat names.

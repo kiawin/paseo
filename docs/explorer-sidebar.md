@@ -9,6 +9,8 @@ externally.
 
 ## Compatibility & Ownership
 
+Files, Changes, and [Artifacts](artifacts.md) are singleton Explorer views. Files and Changes are the defaults.
+
 - Persisted layouts keep the literal `"explorer"` pane id and `explorerPaneIdByWorkspace`.
 - Explorer can never replace the main workspace canvas, even when visible or restoring a saved layout.
 - `PresentedWorkspaceProvider` (not the route) owns which workspace renders so the deck and Explorer width switch in one commit. It uses React state from its own task because `useSyncExternalStore` renders urgently ahead of the first frame.

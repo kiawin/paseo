@@ -10,6 +10,8 @@ Un-encodable persistence, downgrade, caching, and priority-lane invariants acros
 - **`cwd` vs `worktreeRoot`:** Intentionally differ for subprojects inside a worktree. Archive runs lifecycle teardown from `cwd` and removes `worktreeRoot` only after its last active reference disappears.
 - **Memory caching:** Only unarchived agents and active workspaces stay cached in memory (long-lived hosts carry roughly 100 archived rows per active row). Queries that include archived records must use SQLite indexes; never load the whole table.
 
+- **Artifacts:** Agent-published documents are stored separately under `$PASEO_HOME/artifacts/` and scoped to a project. See [artifacts.md](artifacts.md).
+
 ## Daemon database
 
 `$PASEO_HOME/paseo.db` uses `node:sqlite` (requires Node 22.16 or newer) and stores agents, workspaces, timelines, message queues, receipts, subscriptions, access control, and MCP tokens.

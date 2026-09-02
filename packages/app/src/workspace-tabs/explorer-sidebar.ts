@@ -6,13 +6,14 @@ import {
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import type { AppOverlays } from "@/workspace-tabs/navigation";
 
-export type ExplorerSidebarView = "changes" | "files" | "pr";
+export type ExplorerSidebarView = "changes" | "files" | "pr" | "artifacts";
 export type ExplorerSidebarPresentation = "overlay" | "dock";
 
 const VIEW_TARGETS: Record<ExplorerSidebarView, WorkspaceTabTarget> = {
   changes: { kind: "changes_tree" },
   files: { kind: "files" },
   pr: { kind: "pull_request" },
+  artifacts: { kind: "artifacts" },
 };
 
 export interface ExplorerSidebarQuery {
