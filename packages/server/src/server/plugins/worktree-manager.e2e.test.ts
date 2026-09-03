@@ -275,7 +275,10 @@ export default function contribute(server) {
       directoryLeftBehind: { path: worktreePath },
     });
     expect((await stat(worktreePath)).isDirectory()).toBe(true);
-    const archived = await client.archiveWorkspace(workspaceId, undefined, { force: true });
+    const archived = await client.archiveWorkspace(workspaceId, {
+      force: true,
+      removeWorktreeDirectory: true,
+    });
     expect(archived.error).toBeNull();
     await expect(stat(worktreePath)).rejects.toMatchObject({ code: "ENOENT" });
 
@@ -470,7 +473,9 @@ export default function contribute(server) {
     const managedPath = managed.workspace!.workspaceDirectory;
     await client.disablePlugin("custom-manager");
 
-    const archived = await client.archiveWorkspace(managed.workspace!.id);
+    const archived = await client.archiveWorkspace(managed.workspace!.id, {
+      removeWorktreeDirectory: true,
+    });
     expect(archived.error).toBeNull();
     await expect(stat(managedPath)).rejects.toMatchObject({ code: "ENOENT" });
 
@@ -485,7 +490,7 @@ export default function contribute(server) {
     expect(git(managedPath, ["branch", "--show-current"])).toBe("survive-disable");
     // Re-enabling the plugin must not route removal of a Git-restored worktree back to the plugin.
     await client.enablePlugin("custom-manager");
-    await client.archiveWorkspace(managed.workspace!.id);
+    await client.archiveWorkspace(managed.workspace!.id, { removeWorktreeDirectory: true });
     await expect(stat(managedPath)).rejects.toMatchObject({ code: "ENOENT" });
 
     const events = (await readFile(eventsFile, "utf8"))
@@ -819,7 +824,10 @@ test("untrusted workspaces pass untrusted=true to worktree manager remove and re
       directoryLeftBehind: { path: worktreePath },
     });
     expect((await stat(worktreePath)).isDirectory()).toBe(true);
-    const archived = await client.archiveWorkspace(workspaceId, undefined, { force: true });
+    const archived = await client.archiveWorkspace(workspaceId, {
+      force: true,
+      removeWorktreeDirectory: true,
+    });
     expect(archived.error).toBeNull();
     await expect(stat(worktreePath)).rejects.toMatchObject({ code: "ENOENT" });
 
@@ -857,7 +865,14 @@ test("untrusted workspaces pass untrusted=true to worktree manager remove and re
     expect((await client.archiveWorkspace(workspaceId)).error).toBeNull();
     expect((await stat(worktreePath)).isDirectory()).toBe(true);
 
-    expect((await client.archiveWorkspace(siblingId, undefined, { force: true })).error).toBeNull();
+    expect(
+      (
+        await client.archiveWorkspace(siblingId, {
+          force: true,
+          removeWorktreeDirectory: true,
+        })
+      ).error,
+    ).toBeNull();
     await expect(stat(worktreePath)).rejects.toMatchObject({ code: "ENOENT" });
 
     await client.restoreWorkspace(siblingId);
@@ -1227,8 +1242,12 @@ export default function contribute(server) {
 
     // Re-enable the plugin and archive both workspaces: neither should invoke the former manager's remove.
     await client.enablePlugin("owner-tracking-manager");
-    expect((await client.archiveWorkspace(firstWorkspaceId)).error).toBeNull();
-    expect((await client.archiveWorkspace(secondWorkspaceId)).error).toBeNull();
+    expect(
+      (await client.archiveWorkspace(firstWorkspaceId, { removeWorktreeDirectory: true })).error,
+    ).toBeNull();
+    expect(
+      (await client.archiveWorkspace(secondWorkspaceId, { removeWorktreeDirectory: true })).error,
+    ).toBeNull();
     await expect(stat(worktreePath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(removeCallsFile, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
@@ -1452,7 +1471,7 @@ test("built-in archive removes the worktree with dependency clones and recursive
     const checkout = created.workspace!.workspaceDirectory;
     await addNestedGitContent(checkout, leaf, middle);
 
-    const archived = await client.archiveWorkspace(created.workspace!.id, undefined, {
+    const archived = await client.archiveWorkspace(created.workspace!.id, {
       force: true,
     });
     expect(archived.error).toBeNull();
@@ -1599,7 +1618,7 @@ export default function contribute(server) {
     const checkout = managed.workspace!.workspaceDirectory;
     await addNestedGitContent(checkout, otherRepo, middle);
 
-    const archivedWithContent = await client.archiveWorkspace(managed.workspace!.id, undefined, {
+    const archivedWithContent = await client.archiveWorkspace(managed.workspace!.id, {
       force: true,
     });
     expect(archivedWithContent.error).toBeNull();

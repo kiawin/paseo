@@ -39,7 +39,7 @@ export async function runArchiveCommand(
     } satisfies CommandError;
   });
   try {
-    const payload = await client.archiveWorkspace(workspaceId, undefined, { force: options.force });
+    const payload = await client.archiveWorkspace(workspaceId, { force: options.force });
     if (payload.error) {
       throw new Error(payload.error);
     }
