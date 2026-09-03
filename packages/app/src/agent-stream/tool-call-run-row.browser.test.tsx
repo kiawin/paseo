@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n as testI18n } from "@/i18n/i18next";
 import { ToolCall } from "@/components/message";
 import { ToolCallSheetProvider } from "@/components/tool-call-sheet";
+import { ToastProvider } from "@/contexts/toast-context";
 import { createToolCallExpansion } from "@/tool-calls/expansion";
 import {
   ToolCallExpansionContext,
@@ -106,43 +107,45 @@ describe("ToolCallRunRow", () => {
 
       return (
         <QueryClientProvider client={queryClient}>
-          <ToolCallSheetProvider>
-            <ToolCallExpansionContext.Provider value={expansion}>
-              <div style={CONTAINER_STYLE}>
-                <ToolCallRunRow
-                  item={host}
-                  group={group}
-                  isGroupExpanded={isGroupExpanded}
-                  isLastInSequence
-                  autoExpandReasoning={false}
-                  onGroupExpandedChange={expansion.setGroupExpanded}
-                >
-                  {group && isGroupExpanded
-                    ? group.run.calls.map((call, index) => (
-                        <ToolCall
-                          key={call.id}
-                          itemId={call.id}
-                          toolName="Bash"
-                          status={
-                            call.kind === "tool_call" && call.payload.source === "agent"
-                              ? call.payload.data.status
-                              : "completed"
-                          }
-                          detail={
-                            call.kind === "tool_call" && call.payload.source === "agent"
-                              ? call.payload.data.detail
-                              : undefined
-                          }
-                          isLastInSequence={index === group.run.calls.length - 1}
-                          standalone={false}
-                          maxDetailHeight={TOOL_CALL_RUN_DETAIL_MAX_HEIGHT}
-                        />
-                      ))
-                    : null}
-                </ToolCallRunRow>
-              </div>
-            </ToolCallExpansionContext.Provider>
-          </ToolCallSheetProvider>
+          <ToastProvider>
+            <ToolCallSheetProvider>
+              <ToolCallExpansionContext.Provider value={expansion}>
+                <div style={CONTAINER_STYLE}>
+                  <ToolCallRunRow
+                    item={host}
+                    group={group}
+                    isGroupExpanded={isGroupExpanded}
+                    isLastInSequence
+                    autoExpandReasoning={false}
+                    onGroupExpandedChange={expansion.setGroupExpanded}
+                  >
+                    {group && isGroupExpanded
+                      ? group.run.calls.map((call, index) => (
+                          <ToolCall
+                            key={call.id}
+                            itemId={call.id}
+                            toolName="Bash"
+                            status={
+                              call.kind === "tool_call" && call.payload.source === "agent"
+                                ? call.payload.data.status
+                                : "completed"
+                            }
+                            detail={
+                              call.kind === "tool_call" && call.payload.source === "agent"
+                                ? call.payload.data.detail
+                                : undefined
+                            }
+                            isLastInSequence={index === group.run.calls.length - 1}
+                            standalone={false}
+                            maxDetailHeight={TOOL_CALL_RUN_DETAIL_MAX_HEIGHT}
+                          />
+                        ))
+                      : null}
+                  </ToolCallRunRow>
+                </div>
+              </ToolCallExpansionContext.Provider>
+            </ToolCallSheetProvider>
+          </ToastProvider>
         </QueryClientProvider>
       );
     }
@@ -200,20 +203,22 @@ describe("ToolCallRunRow", () => {
           : undefined;
       return (
         <QueryClientProvider client={queryClient}>
-          <ToolCallSheetProvider>
-            <ToolCallExpansionContext.Provider value={expansion}>
-              <div style={CONTAINER_STYLE}>
-                <ToolCallRunRow
-                  item={host}
-                  group={group}
-                  isGroupExpanded={group ? expandedGroups.has(group.run.id) : false}
-                  isLastInSequence
-                  autoExpandReasoning={false}
-                  onGroupExpandedChange={expansion.setGroupExpanded}
-                />
-              </div>
-            </ToolCallExpansionContext.Provider>
-          </ToolCallSheetProvider>
+          <ToastProvider>
+            <ToolCallSheetProvider>
+              <ToolCallExpansionContext.Provider value={expansion}>
+                <div style={CONTAINER_STYLE}>
+                  <ToolCallRunRow
+                    item={host}
+                    group={group}
+                    isGroupExpanded={group ? expandedGroups.has(group.run.id) : false}
+                    isLastInSequence
+                    autoExpandReasoning={false}
+                    onGroupExpandedChange={expansion.setGroupExpanded}
+                  />
+                </div>
+              </ToolCallExpansionContext.Provider>
+            </ToolCallSheetProvider>
+          </ToastProvider>
         </QueryClientProvider>
       );
     }
