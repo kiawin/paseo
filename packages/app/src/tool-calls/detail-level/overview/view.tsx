@@ -86,7 +86,7 @@ function resolveBadgeDisplay(input: {
       secondaryLabel: undefined,
       icon: Wrench,
       isLoading: input.group.isLoading,
-      isError: false,
+      isError: input.group.hasFailure,
       canOpenDetails: true,
     };
   }
