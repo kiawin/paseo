@@ -38,6 +38,7 @@ function makeEntry(
     pinnedAt: null,
     background: false,
     labels: [],
+    agents: [],
     scripts: [],
     hasRunningScripts: false,
     archiveHasUncommittedChanges: null,

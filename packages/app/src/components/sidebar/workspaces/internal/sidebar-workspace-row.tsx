@@ -161,6 +161,15 @@ function SidebarWorkspaceRowBound({
     archiveController.archive();
   }, [archiveController, isArchiving]);
 
+  const handleDelete = useCallback(() => {
+    if (isArchiving) return;
+    archiveController.deleteWithWorktree();
+  }, [archiveController, isArchiving]);
+  const deleteDisabledReason =
+    workspace.workspaceKind === "worktree"
+      ? undefined
+      : t("sidebar.workspace.actions.deleteUnavailable");
+
   const handleSelectWorkspace = useCallback(() => {
     useSidebarSelectionStore.getState().enter(workspace.workspaceKey);
   }, [workspace.workspaceKey]);
@@ -213,6 +222,8 @@ function SidebarWorkspaceRowBound({
         archivePendingLabel={t("sidebar.workspace.actions.archiving")}
         onSelectWorkspace={handleSelectWorkspace}
         onArchive={handleArchive}
+        onDelete={handleDelete}
+        deleteDisabledReason={deleteDisabledReason}
         onCopyBranchName={workspace.currentBranch ? handleCopyBranchName : undefined}
         onCopyPath={handleCopyPath}
         onRename={rename.begin}
@@ -245,6 +256,8 @@ interface SidebarWorkspaceRowInnerProps {
   archivePendingLabel?: string;
   onSelectWorkspace?: () => void;
   onArchive?: () => void;
+  onDelete?: () => void;
+  deleteDisabledReason?: string;
   onCopyBranchName?: () => void;
   onCopyPath?: () => void;
   onRename?: () => void;
@@ -273,6 +286,8 @@ function SidebarWorkspaceRowInner({
   archivePendingLabel,
   onSelectWorkspace,
   onArchive,
+  onDelete,
+  deleteDisabledReason,
   onCopyBranchName,
   onCopyPath,
   onRename,
@@ -402,6 +417,8 @@ function SidebarWorkspaceRowInner({
               onMarkAsUnread={onMarkAsUnread}
               onSelectWorkspace={onSelectWorkspace}
               onArchive={onArchive}
+              onDelete={onDelete}
+              deleteDisabledReason={deleteDisabledReason}
               archiveLabel={archiveLabel}
               archiveStatus={archiveStatus}
               archivePendingLabel={archivePendingLabel}
@@ -462,6 +479,8 @@ function SidebarWorkspaceRowInner({
                     onMarkAsUnread={onMarkAsUnread}
                     onSelectWorkspace={onSelectWorkspace}
                     onArchive={onArchive}
+                    onDelete={onDelete}
+                    deleteDisabledReason={deleteDisabledReason}
                     archiveLabel={archiveLabel}
                     archiveStatus={archiveStatus}
                     archivePendingLabel={archivePendingLabel}
@@ -499,6 +518,8 @@ function SidebarWorkspaceActionSlot({
   onMarkAsUnread,
   onSelectWorkspace,
   onArchive,
+  onDelete,
+  deleteDisabledReason,
   archiveLabel,
   archiveStatus,
   archivePendingLabel,
@@ -523,6 +544,8 @@ function SidebarWorkspaceActionSlot({
   onMarkAsUnread?: () => void;
   onSelectWorkspace?: () => void;
   onArchive?: () => void;
+  onDelete?: () => void;
+  deleteDisabledReason?: string;
   archiveLabel?: string;
   archiveStatus?: "idle" | "pending" | "success";
   archivePendingLabel?: string;
@@ -560,6 +583,8 @@ function SidebarWorkspaceActionSlot({
             onMarkAsUnread={onMarkAsUnread}
             onSelectWorkspace={onSelectWorkspace}
             onArchive={onArchive}
+            onDelete={onDelete}
+            deleteDisabledReason={deleteDisabledReason}
             archiveLabel={archiveLabel}
             archiveStatus={archiveStatus}
             archivePendingLabel={archivePendingLabel}
