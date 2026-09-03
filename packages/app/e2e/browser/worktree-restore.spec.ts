@@ -101,7 +101,7 @@ test.describe("Worktree restore", () => {
     await expect(page.getByTestId("workspace-archived-name")).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByTestId("workspace-recovery-action")).toContainText("Unarchive");
+    await expect(page.getByTestId("workspace-recovery-action")).toContainText("Restore");
     await expect(page.getByTestId("workspace-archived-branch")).toContainText("Branch");
     return seeded;
   }
@@ -115,7 +115,7 @@ test.describe("Worktree restore", () => {
     await expect(page.getByTestId("workspace-archived-name")).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByTestId("workspace-recovery-action")).toContainText("Unarchive");
+    await expect(page.getByTestId("workspace-recovery-action")).toContainText("Restore");
     await expect(page.getByTestId("workspace-archived-branch")).toContainText("Branch");
     return seeded;
   }
@@ -210,7 +210,7 @@ test.describe("Worktree restore", () => {
     try {
       await page.getByTestId("workspace-recovery-action").click();
 
-      await expect(page.getByTestId("workspace-recovery-action")).toContainText("Unarchiving...");
+      await expect(page.getByTestId("workspace-recovery-action")).toContainText("Restoring...");
       await expectDirectoryPresence(worktree.workspaceDirectory, true);
       await secondaryWorkspaceUpdate;
       await waitForWorkspaceInSidebar(page, {

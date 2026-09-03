@@ -439,6 +439,15 @@ export const INBOUND_SCOPE_CHECKERS: {
   "fs.entry.upload.request": fsSingle,
   "fs.transfer.ack": "unrestricted",
   "fs.transfer.cancel": "unrestricted",
+  "project.worktree.location.set.request": (msg, ctx) =>
+    checkTypedLocation(
+      {
+        projectId: msg.projectId,
+        worktreePath: msg.location?.mode === "custom" ? msg.location.root : undefined,
+      },
+      ctx,
+    ),
+  "workspace.worktree.remove.request": loc,
   "artifact.list.request": loc,
   "artifact.search.request": loc,
   "artifact.entry.download.request": checkArtifactProject,
@@ -871,6 +880,8 @@ const OUTBOUND_FILTERS: {
   "fs.entry.upload.response": "unrestricted",
   "fs.transfer.ack": "unrestricted",
   "fs.transfer.cancel": "unrestricted",
+  "project.worktree.location.set.response": "unrestricted",
+  "workspace.worktree.remove.response": "unrestricted",
   "artifact.list.response": "unrestricted",
   "artifact.search.response": "unrestricted",
   "artifact.entry.download.response": "unrestricted",
