@@ -158,6 +158,8 @@ const READY_SWITCH_GATE: WorkspaceGateState = {
     onDismissMissingWorkspace: TEST_NOOP,
     onUnarchiveWorkspace: TEST_NOOP,
     onRetryRecoveryInspection: TEST_NOOP,
+    onRemoveWorktree: TEST_NOOP,
+    isRemovingWorktree: false,
   },
 };
 const TEST_TOAST = {

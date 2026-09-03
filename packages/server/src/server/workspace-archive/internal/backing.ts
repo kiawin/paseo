@@ -19,6 +19,7 @@ import {
   isPaseoOwnedWorktreeCwd,
   runWorktreeTeardownCommands,
   WorktreeTeardownError,
+  type WorktreeDeletionPolicy,
 } from "../../../utils/worktree.js";
 import {
   readPaseoWorktreeMetadata,
@@ -31,10 +32,12 @@ import {
   WorkspaceAutomationBlockedError,
   type UntrustedWorkspaceSource,
 } from "../../workspace-automation-gate.js";
+import { resolveWorktreeDeletionPolicy } from "../../worktree/ownership.js";
 import { inspectWorktreeUncommittedChanges } from "./worktree-inspection.js";
 
 export type WorkspaceBackingDisposeResult =
   | { status: "disposed" }
+  | { status: "kept" }
   | { status: "retained"; reason: string };
 
 export interface WorkspaceBackingPrepareDisposalOptions {
@@ -53,6 +56,7 @@ export interface WorkspaceBackingDisposeOptions {
   force: boolean;
   signal: AbortSignal;
   caller?: DaemonCaller;
+  removeWorktreeDirectory?: boolean;
 }
 
 export interface WorkspaceBacking {
@@ -90,6 +94,7 @@ export interface BackingDescriptor {
   // through to deletePaseoWorktree). Disk-derived backings stay false:
   // they must prove ownership on disk.
   registryProven: boolean;
+  deletionPolicy?: WorktreeDeletionPolicy;
   mainRepoRoot: string | null;
   paseoWorktreesRoot: string | null;
   worktreeManagerPluginId: string | null;
@@ -302,6 +307,14 @@ class PaseoWorktreeBacking implements WorkspaceBacking {
   }
 
   async dispose(options: WorkspaceBackingDisposeOptions): Promise<WorkspaceBackingDisposeResult> {
+    const policy = this.descriptor.deletionPolicy;
+    if (
+      policy?.kind === "git-validated" &&
+      !options.removeWorktreeDirectory &&
+      !this.descriptor.worktreeManagerPluginId
+    ) {
+      return { status: "kept" };
+    }
     try {
       // Disposal runs past the final Undo checkpoint: do not forward the archive cancellation
       // signal into deletion so an Undo cannot release the backing gate while a plugin worktree
@@ -314,6 +327,7 @@ class PaseoWorktreeBacking implements WorkspaceBacking {
         paseoHome: this.dependencies.paseoHome,
         worktreesBaseRoot: this.dependencies.paseoWorktreesBaseRoot,
         registryProven: this.descriptor.registryProven,
+        policy,
         worktreeManagers: this.dependencies.worktreeManagers,
         worktreeManagerPluginId: this.descriptor.worktreeManagerPluginId,
         removeReason: "archive",
@@ -469,6 +483,13 @@ export async function resolveWorkspaceBackingDescriptor(
       isPaseoOwnedDirectory: false,
       expectsPaseoOwnership: true,
       registryProven: true,
+      deletionPolicy: resolveWorktreeDeletionPolicy({
+        workspace,
+        options: {
+          paseoHome: dependencies.paseoHome,
+          worktreesRoot: dependencies.paseoWorktreesBaseRoot,
+        },
+      }),
       mainRepoRoot: workspace.mainRepoRoot,
       paseoWorktreesRoot: null,
       worktreeManagerPluginId,

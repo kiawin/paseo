@@ -82,6 +82,7 @@ export interface WorkspaceArchiveRequest {
   // COMPAT(workspaceArchiveWarnings): added in v0.22.0, remove after 2027-06-15 once client floor >= v0.22.0.
   // Clients without workspace_archive_warnings skip built-in checks and rely on non-forced backing.dispose.
   skipBuiltInChecks?: boolean;
+  removeWorktreeDirectory?: boolean;
 }
 
 export interface WorkspaceArchiveOptions {
@@ -363,6 +364,7 @@ export function createWorkspaceArchive(
             archivedWorkspaceIds,
             requestId: request.requestId,
             force: request.force ?? false,
+            removeWorktreeDirectory: request.removeWorktreeDirectory,
             signal,
             checkpoint,
             caller: request.caller,
@@ -517,6 +519,7 @@ async function disposeBackingAfterRecordArchive(input: {
   archivedWorkspaceIds: readonly string[];
   requestId: string;
   force: boolean;
+  removeWorktreeDirectory?: boolean;
   signal: AbortSignal;
   checkpoint: () => void;
   caller?: DaemonCaller;
@@ -557,7 +560,13 @@ async function disposeBackingAfterRecordArchive(input: {
   // Last chance to keep the directory. Teardown commands already ran, so a cancel here restores
   // a workspace whose teardown hooks fired; that beats deleting what the user asked to keep.
   checkpoint();
-  const disposal = await backing.dispose({ force, signal, caller: input.caller });
+  const disposal = await backing.dispose({
+    force,
+    signal,
+    caller: input.caller,
+    removeWorktreeDirectory: input.removeWorktreeDirectory,
+  });
+  if (disposal.status === "kept") return { removedDirectory: false };
   if (disposal.status === "disposed") {
     return { removedDirectory: true };
   }

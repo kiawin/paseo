@@ -11,6 +11,7 @@ import {
   type WorktreeArchiveWarningLabels,
 } from "@/git/worktree-archive-warning";
 import { i18n } from "@/i18n/i18next";
+import { confirmDialog } from "@/utils/confirm-dialog";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
@@ -65,12 +66,20 @@ export interface WorkspaceArchiveController {
   isConfirming: boolean;
   /** True only after a brief delay while waiting on the host's pre-archive check. */
   isShowingArchiveIndicator: boolean;
+  /**
+   * Archive, and delete the worktree directory with it.
+   *
+   * Archive on its own leaves a worktree cut outside Paseo's managed root
+   * alone, so this is the only way to ask for the directory from the sidebar.
+   */
+  deleteWithWorktree: () => void;
 }
 
 /** One press of Archive, with everything the archive needs from the screen that pressed it. */
 interface WorkspaceArchiveRequest extends Omit<ArchiveWorkspaceInput, "warningLabels"> {
   warningLabels: WorktreeArchiveWarningLabels;
   toast: ToastApi;
+  removeWorktreeDirectory?: boolean;
 }
 
 type ConfirmArchive = (
@@ -197,7 +206,7 @@ async function archiveWorkspaceRecord(
   request.onSetHiding?.(true);
   try {
     request.onArchiveStarted(workspace);
-    if (supportsWorkspaceArchiveUndo(serverId)) {
+    if (!request.removeWorktreeDirectory && supportsWorkspaceArchiveUndo(serverId)) {
       await archiveWorkspaceWithUndo({
         client,
         workspace,
@@ -211,11 +220,16 @@ async function archiveWorkspaceRecord(
         client,
         workspace,
         force: options?.force,
+        removeWorktreeDirectory: request.removeWorktreeDirectory,
       });
-      if (outcome.status === "archived" && outcome.directoryLeftBehind) {
-        presentWorkspaceDirectoryLeftBehindNotice(toast, outcome.directoryLeftBehind);
+      if (outcome.status === "archived") {
+        if (outcome.directoryLeftBehind) {
+          presentWorkspaceDirectoryLeftBehindNotice(toast, outcome.directoryLeftBehind);
+        } else if (request.removeWorktreeDirectory && outcome.removedDirectory === false) {
+          toast.error(i18n.t("sidebar.workspace.toasts.worktreeKeptUnknown"));
+        }
+        purgeArchivedWorkspaceState(workspace);
       }
-      purgeArchivedWorkspaceState(workspace);
     }
   } catch (error) {
     if (error instanceof WorkspaceArchiveBlockedError) {
@@ -233,7 +247,9 @@ async function archiveWorkspaceRecord(
 }
 
 /** Starts an archive workflow for a workspace outside a per-row hook subscription. */
-export function launchWorkspaceArchive(input: ArchiveWorkspaceInput & { toast: ToastApi }): void {
+export function launchWorkspaceArchive(
+  input: ArchiveWorkspaceInput & { toast: ToastApi; removeWorktreeDirectory?: boolean },
+): void {
   const request: WorkspaceArchiveRequest = {
     serverId: input.serverId,
     workspaceId: input.workspaceId,
@@ -245,11 +261,15 @@ export function launchWorkspaceArchive(input: ArchiveWorkspaceInput & { toast: T
     toast: input.toast,
     onArchiveStarted: input.onArchiveStarted,
     onSetHiding: input.onSetHiding,
+    removeWorktreeDirectory: input.removeWorktreeDirectory,
   };
   const confirm: ConfirmArchive = supportsWorkspaceArchiveWarnings(input.serverId)
     ? (context) => inspectAndConfirm(request, context)
     : (context) => confirmWithClientChecks(request, context);
-  startWorkspaceArchive(request, confirm);
+  startWorkspaceArchive(
+    request,
+    input.removeWorktreeDirectory ? async () => ({ force: false }) : confirm,
+  );
 }
 
 export function useWorkspaceArchive(
@@ -296,43 +316,66 @@ export function useWorkspaceArchive(
     readIsShowingArchiveIndicator,
   );
 
-  const archive = useCallback(() => {
-    if (
-      serverId === null ||
-      workspaceId === null ||
-      workspaceKind === null ||
-      workspaceDirectory === null ||
-      name === null
-    ) {
-      return;
-    }
-    launchWorkspaceArchive({
+  const startArchive = useCallback(
+    (removeWorktreeDirectory = false) => {
+      if (
+        serverId === null ||
+        workspaceId === null ||
+        workspaceKind === null ||
+        workspaceDirectory === null ||
+        name === null
+      ) {
+        return;
+      }
+      launchWorkspaceArchive({
+        serverId,
+        workspaceId,
+        workspaceKind,
+        workspaceDirectory,
+        name,
+        diffStat,
+        warningLabels,
+        toast,
+        onArchiveStarted: (workspace) => onArchiveStartedRef.current?.(workspace),
+        onSetHiding,
+        removeWorktreeDirectory,
+      });
+    },
+    [
+      diffStat,
+      name,
+      onSetHiding,
       serverId,
+      toast,
+      warningLabels,
+      workspaceDirectory,
       workspaceId,
       workspaceKind,
-      workspaceDirectory,
-      name,
-      diffStat,
-      warningLabels,
-      toast,
-      onArchiveStarted: (workspace) => onArchiveStartedRef.current?.(workspace),
-      onSetHiding,
-    });
-  }, [
-    diffStat,
-    name,
-    onSetHiding,
-    serverId,
-    toast,
-    warningLabels,
-    workspaceDirectory,
-    workspaceId,
-    workspaceKind,
-  ]);
+    ],
+  );
+
+  const archive = useCallback(() => startArchive(), [startArchive]);
+  const deleteWithWorktree = useCallback(() => {
+    void (async () => {
+      // One dialog, not two: it already says what archive's risky-worktree
+      // warning says, plus the part only deletion has — ignored files go too.
+      const confirmed = await confirmDialog({
+        title: t("sidebar.workspace.confirmations.deleteTitle"),
+        message: t("sidebar.workspace.confirmations.deleteMessage", { workspaceName: name }),
+        confirmLabel: t("sidebar.workspace.confirmations.deleteConfirm"),
+        destructive: true,
+      });
+      if (!confirmed) {
+        return;
+      }
+      startArchive(true);
+    })();
+  }, [name, startArchive, t]);
 
   return {
     archive,
     isConfirming,
     isShowingArchiveIndicator,
+    deleteWithWorktree,
   };
 }

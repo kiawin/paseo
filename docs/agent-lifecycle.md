@@ -41,6 +41,9 @@ Branch-name and commit-message generators use disposable unpersisted runtimes ex
 - **Archive heads invariant:** `archive.agent` and `workspace.archive` heads rebuild only on row-affecting mutations. Streaming agent writes must never read or rebuild heads.
 - **History resume purpose:** Catch-up may use a runtime-only `history` resume that releases the provider process after replay and never loads or unarchives a native thread.
 
+- **Worktree deletion policy:** Archive removes only managed worktrees after their final active reference. For sibling, nested, and custom worktrees, **Delete** requests removal through Git. Refusals leave the archived record intact and are returned to the caller. Git checks membership and cleanliness, but cannot distinguish a clean hand-created worktree and does not preserve ignored files.
+- **Creation-time ownership:** Keep the deletion policy on the workspace record. Old records can infer managed ownership only for paths under Paseo's own root. Provisioning and archive share a backing-directory lock inside the daemon so a workspace cannot register against a directory being removed.
+
 ## Workspace activity
 
 - **Per-workspace status:** Compute workspace status per `workspaceId`, never `cwd`. Root agents and cross-workspace subagents contribute normally; same-workspace descendants contribute only `running` to their nearest ancestor.

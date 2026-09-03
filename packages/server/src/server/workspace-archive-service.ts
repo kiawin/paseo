@@ -27,7 +27,13 @@ import type {
 
 export type ActiveWorkspaceRef = Pick<
   PersistedWorkspaceRecord,
-  "workspaceId" | "cwd" | "kind" | "worktreeRoot" | "isPaseoOwnedWorktree" | "mainRepoRoot"
+  | "workspaceId"
+  | "cwd"
+  | "kind"
+  | "worktreeRoot"
+  | "isPaseoOwnedWorktree"
+  | "mainRepoRoot"
+  | "worktreePlacement"
 > & {
   isPaseoOwnedDirectory?: boolean;
   worktreeManagerPluginId?: string | null;

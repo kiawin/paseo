@@ -1,3 +1,4 @@
+import type { WorktreeLocation } from "@getpaseo/protocol/messages";
 import {
   resolveWorkspaceBranch,
   type ProjectDescriptor,
@@ -38,6 +39,7 @@ export interface ProjectHostEntry {
   workspaces: WorkspaceSummary[];
   githubRuntime?: WorkspaceDescriptor["githubRuntime"];
   customIconRevision?: string | null;
+  worktreeLocation?: WorktreeLocation | null;
   iconRevision?: string;
 }
 
@@ -110,6 +112,7 @@ interface HostGroup {
   isOnline: boolean;
   workspaces: WorkspaceDescriptor[];
   customIconRevision?: string | null;
+  worktreeLocation?: WorktreeLocation | null;
   iconRevision?: string;
   // The project record exists before its first workspace. Keep its editable
   // root at the project boundary instead of deriving it from child rows.
@@ -193,6 +196,7 @@ function toHostEntry(group: HostGroup): ProjectHostEntry {
     workspaces: group.workspaces.map(toWorkspaceSummary),
     githubRuntime: canonical?.githubRuntime,
     customIconRevision: canonical?.projectCustomIconRevision ?? group.customIconRevision,
+    worktreeLocation: group.worktreeLocation ?? null,
     iconRevision: group.iconRevision,
   };
 }
@@ -262,6 +266,7 @@ function addHostProjects(
         workspaces: [],
         customIconRevision: placement.customIconRevision,
         worktreeSupport: placement.worktreeSupport,
+        worktreeLocation: metadata?.projectWorktreeLocation ?? null,
         iconRevision: placement.iconRevision,
         projectRoot: metadata?.projectRootPath ?? "",
       };

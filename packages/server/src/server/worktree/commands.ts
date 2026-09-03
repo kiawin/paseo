@@ -2,6 +2,9 @@ import { basename } from "node:path";
 
 import type { WorkspaceArchiveWarning } from "@getpaseo/protocol/messages";
 
+import type { WorktreeLocation } from "@getpaseo/protocol/messages";
+import { getRealpathAwareRelativePath } from "../../utils/path.js";
+import { isPaseoCreatedWorkspace } from "./ownership.js";
 import { isPaseoOwnedWorktreeCwd } from "../../utils/worktree.js";
 import {
   resolveWorkspaceIdAtPath,
@@ -55,6 +58,7 @@ export interface CreatePaseoWorktreeCommandDependencies<
 > {
   paseoHome?: string;
   worktreesRoot?: string;
+  resolveWorktreeLocation?: (repoRoot: string) => Promise<WorktreeLocation | null>;
   createPaseoWorktreeWorkflow?: CreatePaseoWorktreeWorkflow<Result>;
 }
 
@@ -88,6 +92,8 @@ export async function createPaseoWorktreeCommand<Result extends CreatePaseoWorkt
 
       paseoHome: input.paseoHome ?? dependencies.paseoHome,
       worktreesRoot: input.worktreesRoot ?? dependencies.worktreesRoot,
+      resolveWorktreeLocation:
+        input.resolveWorktreeLocation ?? dependencies.resolveWorktreeLocation,
     });
     return { ok: true, createdWorktree };
   } catch (error) {
@@ -150,7 +156,20 @@ export async function archiveCommand(
   const workspaceArchive = dependencies.workspaceArchive ?? createWorkspaceArchive(dependencies);
 
   if (scope === "worktree") {
-    if (!ownership.allowed) {
+    // Ownership by path only recognises Paseo's private root, so a worktree cut
+    // into a sibling, nested or custom holder fails it. `paseo worktree ls`
+    // lists those, so gating archive on the path alone made ls show worktrees
+    // archive then refused. Fall back to the workspace record's provenance.
+    const recordedAsPaseoCreated = ownership.allowed
+      ? true
+      : (await dependencies.listActiveWorkspaces()).some(
+          (workspace) =>
+            isPaseoCreatedWorkspace(workspace) &&
+            getRealpathAwareRelativePath(workspace.worktreeRoot ?? workspace.cwd, targetPath) ===
+              "",
+        );
+
+    if (!recordedAsPaseoCreated) {
       return {
         ok: false,
         code: "NOT_ALLOWED",

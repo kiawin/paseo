@@ -32,6 +32,7 @@ import { ProjectEditSheet } from "@/components/project-edit-sheet";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { SettingsGroup } from "@/components/settings/headings/settings-group";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
+import { WorktreeLocationSection } from "./settings/worktree-location-section";
 import type { PageTitleParent } from "@/components/page-layout";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import {
@@ -423,6 +424,14 @@ function ProjectSettingsBody({
         showFallback={isOffline && Boolean(loadedConfig)}
         title={t("workspace.terminal.hostDisconnected")}
         testID="project-settings-offline-alert"
+      />
+
+      <WorktreeLocationSection
+        client={client}
+        disabled={isOffline}
+        projectId={selectedHost.projectId}
+        repoRoot={selectedHost.repoRoot}
+        location={selectedHost.worktreeLocation ?? null}
       />
 
       {renderContent({

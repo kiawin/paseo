@@ -132,6 +132,7 @@ import {
 } from "./forge-web.js";
 import type { SshHostnameResolver } from "../utils/ssh-hostname.js";
 import { checkoutLiteFromGitSnapshot } from "./workspace-registry-model.js";
+import type { WorktreeLocation } from "@getpaseo/protocol/messages";
 import { createWatcherLivenessCanary } from "./watcher-liveness-canary.js";
 
 const WORKSPACE_GIT_WATCH_DEBOUNCE_MS = 1_000;
@@ -766,6 +767,12 @@ interface WorkspaceGitServiceOptions {
   logger: pino.Logger;
   paseoHome: string;
   worktreesRoot?: string;
+  /**
+   * Where the project owning a repo cuts worktrees. Without it, listing filters
+   * against the managed root and every worktree cut elsewhere disappears from
+   * list RPCs and from branch-based archive selection.
+   */
+  resolveWorktreeLocation?: (repoRoot: string) => Promise<WorktreeLocation | null>;
   fileObserver?: FileObserver;
   deps?: Partial<WorkspaceGitServiceDependencies>;
   /** How long a workspace target outlives its last listener; 0 releases it immediately. */
@@ -1106,6 +1113,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   private readonly paseoHome: string;
   private readonly worktreesRoot: string | undefined;
   private readonly releaseGraceMs: number;
+  private readonly resolveWorktreeLocation:
+    | ((repoRoot: string) => Promise<WorktreeLocation | null>)
+    | undefined;
   private readonly fileObserver: FileObserver;
   private readonly deps: WorkspaceGitServiceDependencies;
   private readonly forgeResolver: ForgeResolver;
@@ -1180,6 +1190,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     this.paseoHome = options.paseoHome;
     this.worktreesRoot = options.worktreesRoot;
     this.releaseGraceMs = options.releaseGraceMs ?? WORKSPACE_GIT_RELEASE_GRACE_MS;
+    this.resolveWorktreeLocation = options.resolveWorktreeLocation;
     this.fileObserver = options.fileObserver ?? createFileObserver();
     this.deps = resolveWorkspaceGitServiceDeps({
       subscribe: this.fileObserver.subscribe.bind(this.fileObserver),
@@ -1714,12 +1725,14 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     this.assertNotDisposed();
     const { repoRoot, gitCommonDir } = await this.readRepository(cwdOrRepoRoot, options);
     const stamp = gitCommonDir ? await readWorktreeAdminStamp(gitCommonDir) : null;
-    const key = worktreeListCacheKey(repoRoot, stamp);
+    const location = (await this.resolveWorktreeLocation?.(repoRoot)) ?? null;
+    const key = JSON.stringify([worktreeListCacheKey(repoRoot, stamp), location]);
     return this.readAuxiliaryCache(this.worktreeListCache, key, options, () =>
       this.deps.listPaseoWorktrees({
         cwd: repoRoot,
         paseoHome: this.paseoHome,
         worktreesRoot: this.worktreesRoot,
+        location,
       }),
     );
   }
