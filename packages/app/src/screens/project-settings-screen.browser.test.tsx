@@ -8,6 +8,7 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { ActionRegistryProvider, createActionRegistry, createActionScopeStore } from "@/actions";
 import { ToastProvider } from "@/contexts/toast-context";
 import { defaultHostAppearance } from "@/hosts/appearance";
 import { i18n } from "@/i18n/i18next";
@@ -136,12 +137,16 @@ function ViewportProviders({ children }: { children: ReactNode }) {
 }
 
 function Providers({ queryClient, children }: { queryClient: QueryClient; children: ReactNode }) {
+  const [scopes] = React.useState(createActionScopeStore);
+  const [actions] = React.useState(() => createActionRegistry({ scopes }));
   return (
     <NavigationContext.Provider value={TEST_NAVIGATION}>
       <QueryClientProvider client={queryClient}>
         <I18nextProvider i18n={i18n}>
           <ToastProvider>
-            <ViewportProviders>{children}</ViewportProviders>
+            <ActionRegistryProvider actions={actions} scopes={scopes}>
+              <ViewportProviders>{children}</ViewportProviders>
+            </ActionRegistryProvider>
           </ToastProvider>
         </I18nextProvider>
       </QueryClientProvider>

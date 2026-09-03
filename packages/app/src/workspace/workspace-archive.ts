@@ -15,6 +15,7 @@ import {
   resolveWorkspaceMapKeyByIdentity,
 } from "@/utils/workspace-identity";
 import { i18n } from "@/i18n/i18next";
+import type { WorktreeRemovalRefusal } from "@getpaseo/protocol/messages";
 
 export interface WorkspaceArchiveTarget {
   serverId: string;
@@ -128,9 +129,8 @@ export async function runWorkspaceArchiveAttempt(input: {
 export interface WorkspaceArchiveClient {
   archiveWorkspace: (
     workspaceId: string,
-    requestId?: string,
-    options?: { force?: boolean },
-  ) => Promise<{ error: string | null; canceled?: boolean }>;
+    options?: string | { requestId?: string; force?: boolean; removeWorktreeDirectory?: boolean },
+  ) => Promise<ArchiveWorkspaceResponse>;
 }
 
 interface WorkspaceArchiveUndoClient {
@@ -146,6 +146,15 @@ export interface OptimisticWorkspaceArchive {
   /** Active agents in this workspace at archive time, so undo only marks them as unarchiving. */
   archivedAgentIds: ReadonlySet<string>;
   done: Promise<WorkspaceArchiveOutcome>;
+  response: Promise<ArchiveWorkspaceResponse>;
+}
+
+/** What the daemon did; worktree fields are absent on older daemons. */
+export interface ArchiveWorkspaceResponse {
+  error: string | null;
+  canceled?: boolean;
+  worktreeDirectoryRemoved?: boolean | null;
+  worktreeRemovalRefusal?: WorktreeRemovalRefusal | null;
 }
 
 interface OptimisticWorkspaceArchiveSnapshot {
@@ -243,17 +252,17 @@ async function archiveWorkspaceOrThrow(input: {
   client: WorkspaceArchiveClient;
   workspaceId: string;
   force?: boolean;
-}): Promise<WorkspaceArchiveOutcome> {
-  const payload = input.force
-    ? await input.client.archiveWorkspace(input.workspaceId, undefined, { force: true })
-    : await input.client.archiveWorkspace(input.workspaceId);
-  if (payload.canceled) {
-    return "canceled";
-  }
+  removeWorktreeDirectory?: boolean;
+}): Promise<ArchiveWorkspaceResponse> {
+  const payload = await input.client.archiveWorkspace(input.workspaceId, {
+    ...(input.force === true ? { force: true } : {}),
+    ...(input.removeWorktreeDirectory === true ? { removeWorktreeDirectory: true } : {}),
+  });
   if (payload.error) {
+    if (payload.canceled) return payload;
     throw new Error(payload.error);
   }
-  return "archived";
+  return payload;
 }
 
 /**
@@ -264,35 +273,47 @@ export function beginOptimisticWorkspaceArchive(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
   force?: boolean;
+  removeWorktreeDirectory?: boolean;
 }): OptimisticWorkspaceArchive {
   const snapshot = hideWorkspaceOptimistically(input.workspace);
-  const done = (async () => {
+  const response = (async () => {
     try {
-      const outcome = await archiveWorkspaceOrThrow({
+      const result = await archiveWorkspaceOrThrow({
         client: input.client,
         workspaceId: input.workspace.workspaceId,
         force: input.force,
+        ...(input.removeWorktreeDirectory === true ? { removeWorktreeDirectory: true } : {}),
       });
-      if (outcome === "canceled") {
+      if (result.canceled) {
         restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
       } else {
         invalidateAgentHistory(input.workspace.serverId);
       }
-      return outcome;
+      return result;
     } catch (error) {
       restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
       throw error;
     }
   })();
-  return { hidden: snapshot.workspace, archivedAgentIds: snapshot.archivedAgentIds, done };
+  const done = response.then((result) => (result.canceled ? "canceled" : "archived"));
+  // Direct archive callers observe `response`; an undo window is the only consumer of `done`.
+  // Handle an unused rejection while leaving `done` rejected for callers that await it.
+  void done.catch(() => {});
+  return {
+    hidden: snapshot.workspace,
+    archivedAgentIds: snapshot.archivedAgentIds,
+    done,
+    response,
+  };
 }
 
 export async function archiveWorkspaceOptimistically(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
   force?: boolean;
-}): Promise<WorkspaceArchiveOutcome> {
-  return beginOptimisticWorkspaceArchive(input).done;
+  removeWorktreeDirectory?: boolean;
+}): Promise<ArchiveWorkspaceResponse> {
+  return beginOptimisticWorkspaceArchive(input).response;
 }
 
 /**
