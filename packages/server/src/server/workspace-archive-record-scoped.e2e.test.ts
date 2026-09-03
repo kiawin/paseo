@@ -810,7 +810,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       if (existsSync(directory)) chmodSync(directory, originalMode);
     }
 
-    const retry = await ctx.client.archiveWorkspace(workspace.id, undefined, { force: true });
+    const retry = await ctx.client.archiveWorkspace(workspace.id, { force: true });
 
     expect(retry.error).toBeNull();
     expect(existsSync(directory)).toBe(false);
