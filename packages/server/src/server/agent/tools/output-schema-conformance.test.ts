@@ -24,7 +24,7 @@ import { createTestProjectConfigStore } from "../../../test-utils/project-config
 import { BrowserToolsBroker, type BrowserHostClient } from "../../browser-tools/broker.js";
 import {
   createPersistedWorkspaceRecord,
-  type PersistedProjectRecord,
+  createPersistedProjectRecord,
   type PersistedWorkspaceRecord,
   type ProjectRegistry,
   type WorkspaceRegistry,
@@ -511,7 +511,7 @@ function createConformanceDeps(options?: {
     },
   } satisfies Pick<WorkspaceRegistry, "get" | "listActive" | "upsert" | "update">;
 
-  const projectRecord = {
+  const projectRecord = createPersistedProjectRecord({
     projectId: PROJECT_ID,
     kind: "non_git",
     rootPath: REPO_CWD,
@@ -522,7 +522,7 @@ function createConformanceDeps(options?: {
     createdAt: NOW_ISO,
     updatedAt: NOW_ISO,
     archivedAt: null,
-  } satisfies PersistedProjectRecord;
+  });
   const projectRegistry = {
     get: async () => projectRecord,
     list: async () => [projectRecord],

@@ -1,8 +1,16 @@
 import { useRouter, type Href } from "expo-router";
 import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { useToast } from "@/contexts/toast-context";
+import { useWorktreeRemoval } from "@/workspace/use-worktree-removal";
 import { useArchivedWorkspace, type ArchivedWorkspaceLookup } from "@/archived-workspaces";
 import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
-import { getHostRuntimeStore, useHostRuntimeSnapshot, useHosts } from "@/runtime/host-runtime";
+import {
+  getHostRuntimeStore,
+  useHostRuntimeClient,
+  useHostRuntimeSnapshot,
+  useHosts,
+} from "@/runtime/host-runtime";
 import {
   canSyncVisibleAgents,
   usePostUnarchiveWorkspaceRouteState,
@@ -184,6 +192,15 @@ export function useWorkspaceGate(
       archive,
     }),
   });
+  const client = useHostRuntimeClient(serverId);
+  const { t } = useTranslation();
+  const toast = useToast();
+  const { isRemovingWorktree, removeWorktree } = useWorktreeRemoval({
+    client,
+    t,
+    toast,
+    onRemoved: recovery.retryInspection,
+  });
   const routeState = useResolvedWorkspaceRouteState({
     serverId,
     hostName: useWorkspaceHostName(serverId),
@@ -247,6 +264,8 @@ export function useWorkspaceGate(
       onDismissMissingWorkspace,
       onUnarchiveWorkspace: recovery.unarchive,
       onRetryRecoveryInspection: recovery.retryInspection,
+      onRemoveWorktree: removeWorktree,
+      isRemovingWorktree,
     },
   };
 }

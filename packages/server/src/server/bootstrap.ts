@@ -174,6 +174,7 @@ import {
 import { isPaseoToolPolicyEnabled, resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
 import { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { DaemonConfigBrowserToolsPolicy } from "./browser-tools/policy.js";
+import { resolveProjectWorktreeLocation } from "./worktree/ownership.js";
 import { WorkspaceGitServiceImpl } from "./workspace-git-service.js";
 import { findWorkspaceIdForPath } from "./resolve-workspace-id-for-path.js";
 import {
@@ -1233,6 +1234,8 @@ async function assemblePaseoDaemon({
     logger,
     paseoHome: config.paseoHome,
     worktreesRoot: config.worktreesRoot,
+    resolveWorktreeLocation: (repoRoot) =>
+      resolveProjectWorktreeLocation(projectRegistry, repoRoot),
     deps: {
       forgeResolver,
     },
@@ -1513,6 +1516,7 @@ async function assemblePaseoDaemon({
         worktreeRoot: workspace.worktreeRoot,
         isPaseoOwnedWorktree: workspace.isPaseoOwnedWorktree,
         isPaseoOwnedDirectory: workspace.isPaseoOwnedDirectory,
+        worktreePlacement: workspace.worktreePlacement,
         mainRepoRoot: workspace.mainRepoRoot,
         worktreeManagerPluginId: workspace.worktreeManagerPluginId,
         untrustedSource: workspace.untrustedSource,
@@ -1642,7 +1646,9 @@ async function assemblePaseoDaemon({
         lifecycle: pluginRuntime,
         paseoHome: config.paseoHome,
         worktreesRoot: config.worktreesRoot,
-        createPaseoWorktree: async (workflowInput) => {
+        resolveWorktreeLocation: (repoRoot) =>
+          resolveProjectWorktreeLocation(projectRegistry, repoRoot),
+        createPaseoWorktree: async (workflowInput, workflowOptions) => {
           return createRegisteredPaseoWorktree(workflowInput, {
             lifecycle: pluginRuntime,
             worktreeManagers: pluginRuntime,
@@ -1703,6 +1709,7 @@ async function assemblePaseoDaemon({
       scope: { kind: "workspace", workspaceId },
       ...(options?.actorAgentId ? { actorAgentId: options.actorAgentId } : {}),
       requestId,
+      removeWorktreeDirectory: true,
     });
     if (result.status === "blocked") {
       throw new Error(formatArchiveWarningsSummary(result.warnings));

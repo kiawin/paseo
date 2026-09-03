@@ -33,6 +33,8 @@ function gateState(routeState: WorkspaceRouteState, isHoldingHandoff = false): W
       onDismissMissingWorkspace: noop,
       onUnarchiveWorkspace: noop,
       onRetryRecoveryInspection: noop,
+      onRemoveWorktree: noop,
+      isRemovingWorktree: false,
     },
   };
 }

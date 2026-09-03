@@ -8706,6 +8706,7 @@ export class Session {
         cwd: workspace.cwd,
         kind: workspace.kind,
         worktreeRoot: workspace.worktreeRoot,
+        worktreePlacement: workspace.worktreePlacement,
         isPaseoOwnedWorktree: workspace.isPaseoOwnedWorktree,
         isPaseoOwnedDirectory: workspace.isPaseoOwnedDirectory,
         mainRepoRoot: workspace.mainRepoRoot,
@@ -10741,6 +10742,7 @@ export class Session {
             signal,
             skipBuiltInChecks,
             caller: this.currentCaller(),
+            removeWorktreeDirectory: request.removeWorktreeDirectory,
           });
         },
         request.force,
