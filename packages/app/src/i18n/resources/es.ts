@@ -539,6 +539,7 @@ export const es: TranslationResources = {
         archived: "Archivado",
         archivedAgo: "Archivado {{time}}",
         branch: "Rama",
+        restoreAction: "Restaurar",
         unarchiveAction: "Desarchivar",
         unarchivingAction: "Desarchivando...",
         unavailableTitle: "Espacio de trabajo no disponible",

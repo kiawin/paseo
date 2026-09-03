@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import ArchiveRestore from "lucide-react-native/icons/archive-restore";
 import ArrowLeftToLine from "lucide-react-native/icons/arrow-left-to-line";
 import RotateCw from "lucide-react-native/icons/rotate-cw";
 import Settings from "lucide-react-native/icons/settings";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { useArchivedWorkspace } from "@/archived-workspaces";
@@ -19,6 +20,7 @@ import { formatConnectionStatus } from "@/utils/daemons";
 import { useNativeSplashHold } from "@/native-splash";
 import { useSettingsCoversWorkspace } from "@/navigation/settings-presentation/covers-workspace";
 import { useEnterToUnarchive } from "@/screens/workspace/use-enter-to-unarchive";
+import { confirmDialog } from "@/utils/confirm-dialog";
 import type {
   WorkspaceLoadingSource,
   WorkspaceRouteState,
@@ -34,6 +36,8 @@ interface WorkspaceRouteStateActions {
   onDismissMissingWorkspace: () => void;
   onUnarchiveWorkspace: () => void;
   onRetryRecoveryInspection: () => void;
+  onRemoveWorktree: (input: { workspaceId: string; worktreePath: string }) => void;
+  isRemovingWorktree: boolean;
 }
 
 export function renderWorkspaceRouteGate(input: {
@@ -60,6 +64,8 @@ export function renderWorkspaceRouteGate(input: {
           state={input.state}
           isRouteFocused={input.isRouteFocused}
           onUnarchive={input.actions.onUnarchiveWorkspace}
+          onRemoveWorktree={input.actions.onRemoveWorktree}
+          isRemovingWorktree={input.actions.isRemovingWorktree}
         />
       );
     case "needsHostUpgrade":
@@ -141,32 +147,87 @@ function useArchivedAt(ref: { serverId: string; workspaceId: string }): Date | n
   return archivedAt;
 }
 
+/**
+ * Removing is a separate, explicit act from archiving. Archive deliberately leaves this directory.
+ */
+function RemoveWorktreeAction({
+  workspaceId,
+  worktreePath,
+  onRemove,
+  disabled,
+  isRemoving,
+}: {
+  workspaceId: string;
+  worktreePath: string;
+  onRemove: (input: { workspaceId: string; worktreePath: string }) => void;
+  disabled: boolean;
+  isRemoving: boolean;
+}) {
+  const { t } = useTranslation();
+
+  const handlePress = useCallback(() => {
+    void (async () => {
+      // Git refuses a dirty worktree, but it does not protect ignored files —
+      // node_modules and .env go with it — so say that before, not after.
+      const confirmed = await confirmDialog({
+        title: t("workspace.route.recovery.removeWorktreeTitle"),
+        message: t("workspace.route.recovery.removeWorktreeMessage", { path: worktreePath }),
+        confirmLabel: t("workspace.route.recovery.removeWorktreeConfirm"),
+        destructive: true,
+      });
+      if (!confirmed) return;
+      onRemove({ workspaceId, worktreePath });
+    })();
+  }, [onRemove, t, workspaceId, worktreePath]);
+
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      leftIcon={isRemoving ? undefined : Trash2}
+      onPress={handlePress}
+      disabled={disabled}
+      testID="workspace-recovery-remove-worktree"
+    >
+      {isRemoving
+        ? t("workspace.route.recovery.removeWorktreeInProgress")
+        : t("workspace.route.recovery.removeWorktreeAction")}
+    </Button>
+  );
+}
+
 function ArchivedWorkspaceScreen({
   serverId,
   state,
   isRouteFocused,
   onUnarchive,
+  onRemoveWorktree,
+  isRemovingWorktree,
 }: {
   serverId: string;
   state: Extract<WorkspaceRouteState, { kind: "archived" }>;
   isRouteFocused: boolean;
   onUnarchive: () => void;
+  onRemoveWorktree: (input: { workspaceId: string; worktreePath: string }) => void;
+  isRemovingWorktree: boolean;
 }) {
   const { t } = useTranslation();
   const { phase, error, recovery } = state.recovery;
   const unarchiving = phase === "unarchiving";
   const archivedAgo = useTimeAgo(useArchivedAt({ serverId, workspaceId: recovery.workspaceId }));
-  // The host recreates the worktree, which is the one case where the branch is news.
   const branch = recovery.action === "restore" ? recovery.branch : null;
+  const removableWorktreePath = recovery.removableWorktreePath ?? null;
   const settingsOnTop = useSettingsCoversWorkspace();
-  useEnterToUnarchive({
-    active: isRouteFocused && !settingsOnTop && !unarchiving,
-    onUnarchive,
-  });
-
+  useEnterToUnarchive({ active: isRouteFocused && !settingsOnTop && !unarchiving, onUnarchive });
   let actionLabel = t("workspace.route.recovery.unarchiveAction");
+  if (recovery.action === "restore") actionLabel = t("workspace.route.recovery.restoreAction");
   if (phase === "failed") actionLabel = t("common.actions.retry");
-  if (unarchiving) actionLabel = t("workspace.route.recovery.unarchivingAction");
+  if (unarchiving) {
+    actionLabel =
+      recovery.action === "restore"
+        ? t("workspace.route.recovery.restoringAction")
+        : t("workspace.route.recovery.unarchivingAction");
+  }
 
   return (
     <View style={styles.archivedState}>
@@ -194,16 +255,32 @@ function ArchivedWorkspaceScreen({
           </Text>
         ) : null}
       </View>
-      <Button
-        variant="default"
-        leftIcon={ArchiveRestore}
-        trailing={ENTER_HINT}
-        loading={unarchiving}
-        onPress={onUnarchive}
-        testID="workspace-recovery-action"
-      >
-        {actionLabel}
-      </Button>
+      <View style={styles.actions}>
+        <Button
+          variant="default"
+          leftIcon={ArchiveRestore}
+          trailing={ENTER_HINT}
+          loading={unarchiving}
+          onPress={onUnarchive}
+          testID="workspace-recovery-action"
+        >
+          {actionLabel}
+        </Button>
+        {removableWorktreePath ? (
+          <RemoveWorktreeAction
+            workspaceId={recovery.workspaceId}
+            worktreePath={removableWorktreePath}
+            onRemove={onRemoveWorktree}
+            disabled={unarchiving || isRemovingWorktree}
+            isRemoving={isRemovingWorktree}
+          />
+        ) : null}
+      </View>
+      {removableWorktreePath ? (
+        <Text style={styles.description} testID="workspace-recovery-worktree-path">
+          {removableWorktreePath}
+        </Text>
+      ) : null}
     </View>
   );
 }
