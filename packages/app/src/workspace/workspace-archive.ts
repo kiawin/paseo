@@ -135,19 +135,19 @@ export interface WorkspaceArchiveClient {
   archiveWorkspace: (
     workspaceId: string,
     requestId?: string,
-    options?: { force?: boolean },
+    options?: { force?: boolean; removeWorktreeDirectory?: boolean },
   ) => Promise<{
     error: string | null;
     canceled?: boolean;
     warnings?: WorkspaceArchiveWarning[];
     directoryLeftBehind?: WorkspaceDirectoryLeftBehind;
+    removedDirectory?: boolean;
   }>;
 }
 
 /**
- * The host refused a non-forced archive because archiving now would lose something, for example
- * when a file changed after the app's inspect. Nothing was changed. Archive again with `force` once
- * the user confirms the warnings.
+ * The host refused a non-forced archive because archiving now would lose something.
+ * Archive again with force after the user confirms the warnings.
  */
 export class WorkspaceArchiveBlockedError extends Error {
   constructor(
@@ -168,7 +168,11 @@ interface WorkspaceArchiveUndoClient {
  * `canceled`: an undo stopped the archive on the host before it finished.
  */
 export type WorkspaceArchiveOutcome =
-  | { status: "archived"; directoryLeftBehind: WorkspaceDirectoryLeftBehind | null }
+  | {
+      status: "archived";
+      directoryLeftBehind: WorkspaceDirectoryLeftBehind | null;
+      removedDirectory?: boolean;
+    }
   | { status: "canceled" };
 
 export interface OptimisticWorkspaceArchive {
@@ -274,10 +278,15 @@ async function archiveWorkspaceOrThrow(input: {
   client: WorkspaceArchiveClient;
   workspaceId: string;
   force?: boolean;
+  removeWorktreeDirectory?: boolean;
 }): Promise<WorkspaceArchiveOutcome> {
-  const payload = input.force
-    ? await input.client.archiveWorkspace(input.workspaceId, undefined, { force: true })
-    : await input.client.archiveWorkspace(input.workspaceId);
+  const payload =
+    input.force || input.removeWorktreeDirectory
+      ? await input.client.archiveWorkspace(input.workspaceId, undefined, {
+          ...(input.force ? { force: true } : {}),
+          ...(input.removeWorktreeDirectory ? { removeWorktreeDirectory: true } : {}),
+        })
+      : await input.client.archiveWorkspace(input.workspaceId);
   if (payload.canceled) {
     return { status: "canceled" };
   }
@@ -290,7 +299,11 @@ async function archiveWorkspaceOrThrow(input: {
   if (payload.error) {
     throw new Error(payload.error);
   }
-  return { status: "archived", directoryLeftBehind: payload.directoryLeftBehind ?? null };
+  return {
+    status: "archived",
+    directoryLeftBehind: payload.directoryLeftBehind ?? null,
+    ...(input.removeWorktreeDirectory ? { removedDirectory: payload.removedDirectory } : {}),
+  };
 }
 
 /**
@@ -301,6 +314,7 @@ export function beginOptimisticWorkspaceArchive(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
   force?: boolean;
+  removeWorktreeDirectory?: boolean;
 }): OptimisticWorkspaceArchive {
   const snapshot = hideWorkspaceOptimistically(input.workspace);
   const done = (async () => {
@@ -309,6 +323,7 @@ export function beginOptimisticWorkspaceArchive(input: {
         client: input.client,
         workspaceId: input.workspace.workspaceId,
         force: input.force,
+        removeWorktreeDirectory: input.removeWorktreeDirectory,
       });
       if (outcome.status === "canceled") {
         restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
@@ -321,13 +336,18 @@ export function beginOptimisticWorkspaceArchive(input: {
       throw error;
     }
   })();
-  return { hidden: snapshot.workspace, archivedAgentIds: snapshot.archivedAgentIds, done };
+  return {
+    hidden: snapshot.workspace,
+    archivedAgentIds: snapshot.archivedAgentIds,
+    done,
+  };
 }
 
 export async function archiveWorkspaceOptimistically(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
   force?: boolean;
+  removeWorktreeDirectory?: boolean;
 }): Promise<WorkspaceArchiveOutcome> {
   return beginOptimisticWorkspaceArchive(input).done;
 }

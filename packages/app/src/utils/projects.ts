@@ -1,3 +1,4 @@
+import type { WorktreeLocation } from "@getpaseo/protocol/messages";
 import {
   resolveWorkspaceBranch,
   type ProjectDescriptor,
@@ -38,6 +39,7 @@ export interface ProjectHostEntry {
   workspaces: WorkspaceSummary[];
   githubRuntime?: WorkspaceDescriptor["githubRuntime"];
   customIconRevision?: string | null;
+  worktreeLocation?: WorktreeLocation | null;
   iconRevision?: string;
 }
 
@@ -110,6 +112,7 @@ interface HostGroup {
   isOnline: boolean;
   workspaces: WorkspaceDescriptor[];
   customIconRevision?: string | null;
+  worktreeLocation?: WorktreeLocation | null;
   iconRevision?: string;
   // The project record exists before its first workspace. Keep its editable
   // root at the project boundary instead of deriving it from child rows.
@@ -126,12 +129,17 @@ interface ProjectGroup {
 function findProjectMetadata(
   host: ProjectHost,
   projectId: string,
-): { customName: string | null; displayName: string } | null {
+): {
+  customName: string | null;
+  displayName: string;
+  worktreeLocation: WorktreeLocation | null;
+} | null {
   for (const project of host.projects) {
     if (project.projectId === projectId) {
       return {
         customName: project.projectCustomName ?? null,
         displayName: project.projectDisplayName,
+        worktreeLocation: project.projectWorktreeLocation ?? null,
       };
     }
   }
@@ -202,6 +210,7 @@ function toHostEntry(group: HostGroup): ProjectHostEntry {
     workspaces: group.workspaces.map(toWorkspaceSummary),
     githubRuntime: canonical?.githubRuntime,
     customIconRevision: canonical?.projectCustomIconRevision ?? group.customIconRevision,
+    worktreeLocation: group.worktreeLocation ?? null,
     iconRevision: group.iconRevision,
   };
 }
@@ -268,6 +277,7 @@ function addHostProjects(
         workspaces: [],
         customIconRevision: placement.customIconRevision,
         worktreeSupport: placement.worktreeSupport,
+        worktreeLocation: customName?.worktreeLocation ?? null,
         iconRevision: placement.iconRevision,
         projectRoot: repoRootByProjectId.get(projectId) ?? "",
       });

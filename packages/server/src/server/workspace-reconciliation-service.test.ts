@@ -1309,6 +1309,7 @@ describe("WorkspaceReconciliationService", () => {
       baseBranch: null,
       isPaseoOwnedDirectory: false,
       isPaseoOwnedWorktree: false,
+      worktreePlacement: null,
       mainRepoRoot: null,
       metadata: {},
       createdAt: timestamp,

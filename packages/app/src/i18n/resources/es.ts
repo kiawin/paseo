@@ -621,8 +621,21 @@ export const es: TranslationResources = {
         archived: "Archivado",
         archivedAgo: "Archivado {{time}}",
         branch: "Rama",
+        restoreAction: "Restaurar",
         unarchiveAction: "Desarchivar",
         unarchivingAction: "Desarchivando...",
+        restoringTitle: "Restaurando espacio de trabajo",
+        restoringAction: "Restaurando...",
+        removeWorktreeAction: "Eliminar árbol de trabajo",
+        removeWorktreeInProgress: "Eliminando...",
+        removeWorktreeTitle: "¿Eliminar árbol de trabajo?",
+        removeWorktreeMessage:
+          "Elimina {{path}} y todo su contenido, incluidos archivos ignorados como node_modules y .env. Git se niega a eliminarlo si hay cambios sin confirmar.",
+        removeWorktreeConfirm: "Eliminar",
+        removeWorktreeDone: "Árbol de trabajo eliminado",
+        removeWorktreeRefused: "Git se negó a eliminar el árbol de trabajo",
+        removeWorktreeTerminal:
+          "Git ya no reconoce este directorio, así que Paseo no puede eliminarlo. Elimínalo manualmente:",
         unavailableTitle: "Espacio de trabajo no disponible",
         checkFailedTitle: "No se pudo comprobar el espacio de trabajo",
       },
@@ -1663,12 +1676,18 @@ export const es: TranslationResources = {
         hideFromSidebar: "Ocultar de la barra lateral",
         archiving: "Archivando...",
         hiding: "Ocultación...",
+        delete: "Eliminar",
+        deleteUnavailable: "Este espacio de trabajo no tiene un worktree que eliminar",
       },
       confirmations: {
         hideTitle: "¿Ocultar espacio de trabajo?",
         hideMessage:
           '¿Ocultar "{{workspaceName}}" de la barra lateral?\n\nLos archivos en el disco no se cambiarán.',
         hideConfirm: "Esconder",
+        deleteTitle: "¿Eliminar el espacio de trabajo?",
+        deleteMessage:
+          'Archiva "{{workspaceName}}" y elimina su directorio de worktree, incluidos los archivos ignorados como node_modules y .env.\n\nGit se niega si hay trabajo sin confirmar.',
+        deleteConfirm: "Eliminar",
         cancel: "Cancelar",
       },
       rename: {
@@ -1694,6 +1713,12 @@ export const es: TranslationResources = {
         undoArchiveFailed: "No se pudo deshacer el archivado",
         archivedDirectoryLeftBehind:
           "Espacio de trabajo archivado. Su carpeta sigue en el disco: {{path}}",
+        worktreeKeptDirty:
+          "Archivado. El worktree tiene trabajo sin confirmar, así que Git lo conservó.",
+        worktreeKeptLocked: "Archivado. El worktree está bloqueado, así que Git lo conservó.",
+        worktreeKeptUnrecognised:
+          "Archivado. Git ya no reconoce el directorio del worktree, así que elimínalo tú.",
+        worktreeKeptUnknown: "Archivado, pero Git no eliminó el worktree.",
       },
     },
   },
@@ -4266,6 +4291,31 @@ export const es: TranslationResources = {
         transportFallback: "El anfitrión no respondió.",
         failedTitle: "No se pudo cargar paseo.json",
         failedDescription: "Vuelva a cargar para intentarlo de nuevo.",
+      },
+      worktreeLocation: {
+        title: "Ubicación del worktree",
+        info: "Dónde crea Paseo los worktrees de este proyecto",
+        label: "Ubicación",
+        description: "Dónde se crean los worktrees nuevos.",
+        accessibilityLabel: "Ubicación del worktree, actualmente {{value}}",
+        noMigrationNote:
+          "Cambiar esto no mueve los worktrees existentes. Se quedan donde están; solo los nuevos usan la ubicación nueva.",
+        modes: {
+          managed: "Gestionado",
+          managedHint: "El directorio propio de Paseo",
+          sibling: "Adyacente",
+          siblingHint: "Junto al repositorio",
+          nested: "Anidado",
+          nestedHint: "Dentro del repositorio",
+          custom: "Personalizado",
+          customHint: "Una ruta que elijas",
+        },
+        customPathLabel: "Ruta",
+        customPathPlaceholder: "~/code/worktrees",
+        customPathAccessibility: "Directorio de worktree personalizado",
+        externalRemovalNote:
+          "Archivar un espacio de trabajo deja su worktree en el disco. Elimínalo tú con git worktree remove.",
+        saveFailed: "No se pudo cambiar la ubicación del worktree",
       },
       worktree: {
         title: "Ganchos del ciclo de vida del árbol de trabajo",
