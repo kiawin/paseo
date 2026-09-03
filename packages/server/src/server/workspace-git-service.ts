@@ -60,16 +60,12 @@ import {
 import type { GitProcessPriority } from "../utils/git-process-scheduler.js";
 import { GitObservationPaths } from "./git-observation-paths.js";
 import { branchNameFromRef } from "../utils/worktree-metadata.js";
-<<<<<<< HEAD
 import type { CheckoutBaseBranch } from "../utils/worktree-base-ref.js";
-import { listPaseoWorktrees, type PaseoWorktreeInfo } from "../utils/worktree.js";
-=======
 import {
   listPaseoWorktrees,
   listRepoWorktrees,
   type PaseoWorktreeInfo,
 } from "../utils/worktree.js";
->>>>>>> 0a9198d3b (feat(app): place a new workspace on an existing worktree (#8))
 import { READ_ONLY_GIT_ENV } from "./checkout-git-utils.js";
 import { classifyGitMetadataPath, getPrunedGitMetadataPaths } from "./git-metadata-event-rules.js";
 import {
@@ -100,6 +96,7 @@ import {
 } from "./forge-web.js";
 import type { SshHostnameResolver } from "../utils/ssh-hostname.js";
 import { checkoutLiteFromGitSnapshot } from "./workspace-registry-model.js";
+import type { WorktreeLocation } from "@getpaseo/protocol/messages";
 import { createWatcherLivenessCanary } from "./watcher-liveness-canary.js";
 
 const WORKSPACE_GIT_WATCH_DEBOUNCE_MS = 1_000;
@@ -632,6 +629,12 @@ interface WorkspaceGitServiceOptions {
   logger: pino.Logger;
   paseoHome: string;
   worktreesRoot?: string;
+  /**
+   * Where the project owning a repo cuts worktrees. Without it, listing filters
+   * against the managed root and every worktree cut elsewhere disappears from
+   * list RPCs and from branch-based archive selection.
+   */
+  resolveWorktreeLocation?: (repoRoot: string) => Promise<WorktreeLocation | null>;
   fileObserver?: FileObserver;
   deps?: Partial<WorkspaceGitServiceDependencies>;
   /** How long a workspace target outlives its last listener; 0 releases it immediately. */
@@ -909,6 +912,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   private readonly paseoHome: string;
   private readonly worktreesRoot: string | undefined;
   private readonly releaseGraceMs: number;
+  private readonly resolveWorktreeLocation:
+    | ((repoRoot: string) => Promise<WorktreeLocation | null>)
+    | undefined;
   private readonly fileObserver: FileObserver;
   private readonly deps: WorkspaceGitServiceDependencies;
   private readonly forgeResolver: ForgeResolver;
@@ -966,6 +972,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     this.paseoHome = options.paseoHome;
     this.worktreesRoot = options.worktreesRoot;
     this.releaseGraceMs = options.releaseGraceMs ?? WORKSPACE_GIT_RELEASE_GRACE_MS;
+    this.resolveWorktreeLocation = options.resolveWorktreeLocation;
     this.fileObserver = options.fileObserver ?? createFileObserver();
     this.deps = resolveWorkspaceGitServiceDeps(
       this.fileObserver.subscribe.bind(this.fileObserver),
@@ -1329,12 +1336,16 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   ): Promise<WorkspaceGitWorktreeInfo[]> {
     this.assertNotDisposed();
     const repoRoot = await this.resolveRepoRoot(cwdOrRepoRoot, options);
-    const key = JSON.stringify(["worktrees", repoRoot]);
+    const location = (await this.resolveWorktreeLocation?.(repoRoot)) ?? null;
+    // The holder is part of the identity of this result, so it belongs in the
+    // cache key: changing a project's location changes what listing returns.
+    const key = JSON.stringify(["worktrees", repoRoot, location]);
     return this.readAuxiliaryCache(this.worktreeListCache, key, options, () =>
       this.deps.listPaseoWorktrees({
         cwd: repoRoot,
         paseoHome: this.paseoHome,
         worktreesRoot: this.worktreesRoot,
+        location,
       }),
     );
   }
