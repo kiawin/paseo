@@ -9,6 +9,7 @@ const pinnedTheme = {
   colors: {
     ...lightTheme.colors,
     syntax: lightHighlightColors,
+    terminal: lightTheme.colors.terminal,
     foreground: "#111111",
     foregroundMuted: "#666666",
     statusSuccess: "#15803d",

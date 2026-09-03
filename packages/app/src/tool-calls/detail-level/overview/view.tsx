@@ -5,10 +5,11 @@ import { StyleSheet } from "react-native-unistyles";
 import type { ToolCallDetail } from "@getpaseo/protocol/agent-types";
 import { useDisclosureHold } from "@/agent-stream/disclosure";
 import { IndentRail } from "@/components/indent-rail";
-import { ExpandableBadge } from "@/components/message";
+import { ExpandableBadge, resolveToolCallDetailDisplay } from "@/components/message";
 import { ToolCallDetailsContent } from "@/components/tool-call-details";
 import { useToolCallSheet } from "@/components/tool-call-sheet";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useAppSettings } from "@/hooks/use-settings";
 import { useRevealedText } from "@/hooks/use-revealed-text";
 import { useToolCallExpanded, useToolCallExpansion } from "@/tool-calls/expansion-context";
 import {
@@ -79,6 +80,11 @@ function resolveBadgeDisplay(input: {
   aggregateSummary: string;
   loneDescriptor: ReturnType<typeof getLoneItemDescriptor>;
   lonePresentation: ToolCallRowPresentation;
+  isTraceTool: boolean;
+  detailDisplay: ReturnType<typeof resolveToolCallDetailDisplay>;
+  shouldRenderInline: boolean;
+  renderDetails: (options: { isPreview: boolean }) => ReactNode;
+  onToggle: () => void;
 }) {
   if (input.group) {
     return {
@@ -88,20 +94,31 @@ function resolveBadgeDisplay(input: {
       renderQualifier: undefined,
       icon: Wrench,
       isLoading: input.group.isLoading,
-      isError: false,
-      canOpenDetails: true,
+      isError: input.group.hasFailure,
+      onToggle: input.onToggle,
+      renderDetails: input.shouldRenderInline ? input.renderDetails : undefined,
+      hasErrored: undefined,
     };
   }
   return {
     testID: "tool-call-badge",
     label: input.lonePresentation.displayName,
-    secondaryLabel: input.lonePresentation.summary,
+    secondaryLabel: input.detailDisplay.summary,
     renderQualifier: input.lonePresentation.renderQualifier,
     icon: input.lonePresentation.icon,
     isLoading:
       input.loneDescriptor.status === "running" || input.loneDescriptor.status === "executing",
     isError: input.loneDescriptor.status === "failed",
-    canOpenDetails: input.lonePresentation.canOpenDetails,
+    onToggle:
+      input.lonePresentation.canOpenDetails && input.detailDisplay.canToggle
+        ? input.onToggle
+        : undefined,
+    renderDetails:
+      input.lonePresentation.canOpenDetails &&
+      (input.shouldRenderInline || input.detailDisplay.showCollapsedPreview)
+        ? input.renderDetails
+        : undefined,
+    hasErrored: input.isTraceTool ? input.detailDisplay.hasErrored : undefined,
   };
 }
 
@@ -110,8 +127,9 @@ function useToolCallRunPresentation(input: {
   group: ToolCallRunRowProps["group"];
   cwd: string | undefined;
   serverId: string | undefined;
+  isCompact: boolean;
 }) {
-  const { item, group, cwd, serverId } = input;
+  const { item, group, cwd, serverId, isCompact } = input;
   const revealedThoughtText = useRevealedText(
     item.kind === "thought" ? item.text : "",
     item.kind === "thought" && item.status !== "ready" ? "streaming" : "complete",
@@ -131,11 +149,17 @@ function useToolCallRunPresentation(input: {
     cwd,
   });
   const aggregateSummary = useOverviewSummaryLabel(group?.summary ?? EMPTY_SUMMARY);
-  return {
-    loneDescriptor,
-    lonePresentation,
-    aggregateSummary,
-  };
+  const isTraceTranscript = useAppSettings().settings.chatTranscriptStyle === "trace";
+  const isTraceTool = isTraceTranscript && !group && item.kind === "tool_call";
+  const detailDisplay = resolveToolCallDetailDisplay({
+    detail: loneDescriptor.detail,
+    error: loneDescriptor.error,
+    status: loneDescriptor.status,
+    summary: lonePresentation.summary,
+    isTrace: isTraceTool,
+    isCompact,
+  });
+  return { loneDescriptor, lonePresentation, aggregateSummary, isTraceTool, detailDisplay };
 }
 
 /**
@@ -167,21 +191,15 @@ export const ToolCallRunRow = memo(function ToolCallRunRow({
     standalone: true,
   });
 
-  const { loneDescriptor, lonePresentation, aggregateSummary } = useToolCallRunPresentation({
-    item,
-    group,
-    cwd,
-    serverId,
-  });
+  const { loneDescriptor, lonePresentation, aggregateSummary, isTraceTool, detailDisplay } =
+    useToolCallRunPresentation({ item, group, cwd, serverId, isCompact });
 
   const isGrouped = group !== undefined;
+  const { previewLines, showCollapsedPreview } = detailDisplay;
   const isThoughtForceInline = !isGrouped && item.kind === "thought" && autoExpandReasoning;
   const shouldRenderInline = !isCompact || isThoughtForceInline;
-  const isExpanded = isGrouped
-    ? shouldRenderInline && isGroupExpanded
-    : shouldRenderInline && loneExpanded;
-
-  const isInlineLoneExpanded = shouldRenderInline && !isGrouped && loneExpanded;
+  const isExpanded = shouldRenderInline && (isGrouped ? isGroupExpanded : loneExpanded);
+  const isInlineLoneExpanded = !isGrouped && isExpanded;
   useEffect(() => {
     onInlineDetailsExpandedChangeByItemId?.(item.id, isInlineLoneExpanded);
   }, [isInlineLoneExpanded, item.id, onInlineDetailsExpandedChangeByItemId]);
@@ -249,47 +267,59 @@ export const ToolCallRunRow = memo(function ToolCallRunRow({
     : false;
   const latestCallId = group?.run.latest.id ?? item.id;
 
-  const renderDetails = useCallback(() => {
-    if (!shouldRenderInline) return null;
-    if (isGrouped) {
+  const renderDetails = useCallback(
+    ({ isPreview }: { isPreview: boolean }) => {
+      if (!shouldRenderInline && !isPreview) return null;
+      if (isGrouped) {
+        return (
+          <InlineGroupDetails
+            latestCallId={latestCallId}
+            hasExpandedEarlierCall={hasExpandedEarlierCall}
+          >
+            {children}
+          </InlineGroupDetails>
+        );
+      }
       return (
-        <InlineGroupDetails
-          latestCallId={latestCallId}
-          hasExpandedEarlierCall={hasExpandedEarlierCall}
-        >
-          {children}
-        </InlineGroupDetails>
+        <ToolCallDetailsContent
+          borderless
+          toolName={loneDescriptor.toolName}
+          mcp={loneDescriptor.mcp}
+          detail={lonePresentation.detail}
+          errorText={lonePresentation.errorText}
+          maxHeight={TOOL_CALL_RUN_DETAIL_MAX_HEIGHT}
+          previewLines={isPreview ? previewLines : undefined}
+          fullExpand={isTraceTool && !isPreview}
+          showLoadingSkeleton={lonePresentation.isLoadingDetails}
+        />
       );
-    }
-    return (
-      <ToolCallDetailsContent
-        borderless
-        toolName={loneDescriptor.toolName}
-        mcp={loneDescriptor.mcp}
-        detail={lonePresentation.detail}
-        errorText={lonePresentation.errorText}
-        maxHeight={TOOL_CALL_RUN_DETAIL_MAX_HEIGHT}
-        showLoadingSkeleton={lonePresentation.isLoadingDetails}
-      />
-    );
-  }, [
-    children,
-    hasExpandedEarlierCall,
-    isGrouped,
-    latestCallId,
-    loneDescriptor.mcp,
-    loneDescriptor.toolName,
-    lonePresentation.detail,
-    lonePresentation.errorText,
-    lonePresentation.isLoadingDetails,
-    shouldRenderInline,
-  ]);
+    },
+    [
+      children,
+      hasExpandedEarlierCall,
+      isGrouped,
+      isTraceTool,
+      latestCallId,
+      loneDescriptor.mcp,
+      loneDescriptor.toolName,
+      lonePresentation.detail,
+      lonePresentation.errorText,
+      lonePresentation.isLoadingDetails,
+      previewLines,
+      shouldRenderInline,
+    ],
+  );
 
   const badge = resolveBadgeDisplay({
     group,
     aggregateSummary,
     loneDescriptor,
     lonePresentation,
+    isTraceTool,
+    detailDisplay,
+    shouldRenderInline,
+    renderDetails,
+    onToggle: handleToggle,
   });
 
   return (
@@ -304,9 +334,12 @@ export const ToolCallRunRow = memo(function ToolCallRunRow({
         isError={badge.isError}
         isExpanded={isExpanded}
         isLastInSequence={isLastInSequence}
-        onToggle={badge.canOpenDetails ? handleToggle : undefined}
+        onToggle={badge.onToggle}
         onOpenFile={handleOpenFile}
-        renderDetails={badge.canOpenDetails && shouldRenderInline ? renderDetails : undefined}
+        renderDetails={badge.renderDetails}
+        showStatusDot={isTraceTool}
+        showCollapsedPreview={showCollapsedPreview}
+        hasErrored={badge.hasErrored}
         borderlessWhenExpanded={isGrouped}
       />
       {isCompact && isGrouped ? (
