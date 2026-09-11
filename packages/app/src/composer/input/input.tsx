@@ -88,12 +88,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIosHardwareKeyboardSubmit } from "@/hooks/use-ios-hardware-keyboard-submit";
+import { useAndroidHardwareKeyboardSubmit } from "@/hooks/use-android-hardware-keyboard-submit";
 import { formatShortcut, type ShortcutKey } from "@/utils/format-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { isImeComposingKeyboardEvent } from "@/utils/keyboard-ime";
 import { getIsElectron, isWeb } from "@/constants/platform";
+
 import { composerMinInputHeight } from "@/constants/presentation";
 import { supportsTouchHaptics } from "@/constants/touch-timing";
+import { hasHardwareKeyboard as readHardwareKeyboard } from "@/native/hardware-keyboard";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useComposerKeyboardScope } from "@/composer/keyboard-scope";
 import { RenderProfile } from "@/utils/render-profiler";
@@ -116,6 +119,7 @@ import {
 } from "./labels";
 import {
   applyDictationTranscript,
+  composerSendChordModifiers,
   computeCanStartDictation,
   resolveAlternateSendAction,
   resolveComposerSubmitBehavior,
@@ -133,9 +137,12 @@ import {
 
 const DEFAULT_SEND_KEYS: ShortcutKey[][] = [["Enter"]];
 const MOD_ENTER_SEND_KEYS: ShortcutKey[][] = [["mod", "Enter"]];
+const SHIFT_ENTER_SEND_KEYS: ShortcutKey[][] = [["shift", "Enter"]];
 
 function resolveSendKeys(sendShortcut: SendShortcut): ShortcutKey[][] {
-  return sendShortcut === "mod-enter" ? MOD_ENTER_SEND_KEYS : DEFAULT_SEND_KEYS;
+  if (sendShortcut === "mod-enter") return MOD_ENTER_SEND_KEYS;
+  if (sendShortcut === "shift-enter") return SHIFT_ENTER_SEND_KEYS;
+  return DEFAULT_SEND_KEYS;
 }
 const COMPOSER_INPUT_DATASET = { composerInput: "" } as const;
 
@@ -521,6 +528,45 @@ function handleDesktopKeyPressImpl(
   ctx.handleDefaultSendAction();
 }
 
+/**
+ * iOS's hardware-keyboard command is plain Return with no modifiers, so it can only stand in for
+ * the "enter" chord. Under the modified chords, Return has to fall through to the input as a line
+ * break instead.
+ */
+function shouldSubmitOnHardwareReturn(input: {
+  isInputFocused: boolean;
+  isSendButtonDisabled: boolean;
+  sendShortcut: SendShortcut;
+}): boolean {
+  return input.isInputFocused && !input.isSendButtonDisabled && input.sendShortcut === "enter";
+}
+
+function resolveNativeSubmitHandler(input: {
+  isWeb: boolean;
+  hasHardwareKeyboard: boolean;
+  isSendButtonDisabled: boolean;
+  sendShortcut: SendShortcut;
+  onSubmit: () => void;
+}): (() => void) | undefined {
+  if (
+    input.isWeb ||
+    input.hasHardwareKeyboard ||
+    input.isSendButtonDisabled ||
+    input.sendShortcut !== "enter"
+  ) {
+    return undefined;
+  }
+  return input.onSubmit;
+}
+
+function shouldEnableAndroidHardwareKeyboard(input: {
+  hasHardwareKeyboard: boolean;
+  isInputFocused: boolean;
+  isSendButtonDisabled: boolean;
+}): boolean {
+  return input.hasHardwareKeyboard && input.isInputFocused && !input.isSendButtonDisabled;
+}
+
 function getTextInputNativeElement(current: ComposerTextInputHandle | null): HTMLElement | null {
   if (!current) return null;
   const native = typeof current.getNativeRef === "function" ? current.getNativeRef() : current;
@@ -722,8 +768,9 @@ interface ComposerTextSurfaceProps {
   editable: boolean;
   scrollEnabled: boolean;
   autoFocus: boolean;
-  submitBehavior?: EditingTextInputProps["submitBehavior"];
+  submitBehavior: EditingTextInputProps["submitBehavior"];
   onKeyPress: ((event: WebTextInputKeyPressEvent) => void) | undefined;
+  onSubmitEditing: (() => void) | undefined;
   onSelectionChange: (event: NativeSyntheticEvent<TextInputSelectionChangeEventData>) => void;
   onPasteImages: ((files: readonly NativePastedFile[]) => void) | undefined;
   onPasteError: (message: string) => void;
@@ -827,6 +874,8 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         scrollEnabled={props.scrollEnabled}
         editable={props.editable}
         onKeyPress={props.onKeyPress}
+        onSubmitEditing={props.onSubmitEditing}
+        showSoftInputOnFocus={!readHardwareKeyboard()}
         onSelectionChange={props.onSelectionChange}
         onPasteImages={props.onPasteImages}
         onPasteError={props.onPasteError}
@@ -2001,7 +2050,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         isAgentRunning,
       });
     useIosHardwareKeyboardSubmit({
-      isEnabled: isInputFocused && !isSendButtonDisabled,
+      isEnabled: shouldSubmitOnHardwareReturn({
+        isInputFocused,
+        isSendButtonDisabled,
+        sendShortcut,
+      }),
+      onSubmit: handleDefaultSendAction,
+    });
+    useAndroidHardwareKeyboardSubmit({
+      isEnabled: shouldEnableAndroidHardwareKeyboard({
+        hasHardwareKeyboard,
+        isInputFocused,
+        isSendButtonDisabled,
+      }),
+      sendChord: composerSendChordModifiers(sendShortcut),
       onSubmit: handleDefaultSendAction,
     });
     const submitAccessibilityLabel = resolveSubmitAccessibilityLabel({
@@ -2256,6 +2318,13 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             autoFocus={false}
             submitBehavior={composerSubmitBehavior}
             onKeyPress={shouldHandleKeyPress ? handleDesktopKeyPress : undefined}
+            onSubmitEditing={resolveNativeSubmitHandler({
+              isWeb,
+              hasHardwareKeyboard,
+              isSendButtonDisabled,
+              sendShortcut,
+              onSubmit: handleDefaultSendAction,
+            })}
             onSelectionChange={handleSelectionChange}
             onPasteImages={onPasteImages}
             onPasteError={handlePasteError}
@@ -2295,6 +2364,10 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         composerSubmitBehavior,
         shouldHandleKeyPress,
         handleDesktopKeyPress,
+        handleDefaultSendAction,
+        hasHardwareKeyboard,
+        isSendButtonDisabled,
+        sendShortcut,
         handleSelectionChange,
         onPasteImages,
         handlePasteError,
