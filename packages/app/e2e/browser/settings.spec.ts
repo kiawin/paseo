@@ -1532,8 +1532,8 @@ test.describe("Settings i18n", () => {
       await sidebar.getByRole("button", { name: "聊天与面板", exact: true }).click();
       await expect(page.getByText("默认发送", { exact: true }).first()).toBeVisible();
       await expect(page.getByText(/智能体运行时，Enter/).first()).toBeVisible();
-      await page.getByRole("button", { name: "发送快捷键: Enter", exact: true }).click();
-      const modifiedEnter = page.getByRole("menuitem", { name: /^(Ctrl|⌘)\+Enter$/ });
+      await page.getByRole("button", { name: "发送消息的按键: Enter", exact: true }).click();
+      const modifiedEnter = page.getByRole("menuitem", { name: /^(Ctrl|Cmd)\+Enter$/ });
       const shortcut = await modifiedEnter.innerText();
       await modifiedEnter.click();
       await expect(
@@ -1676,7 +1676,7 @@ test.describe("Settings toggle, route focus, and send shortcuts", () => {
 
   test("send shortcut selection persists and controls the composer", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "send-shortcut-" });
-    const modifierLabel = process.platform === "darwin" ? "⌘" : "Ctrl";
+    const modifierLabel = process.platform === "darwin" ? "Cmd" : "Ctrl";
     try {
       const agent = await createMockIdleAgent(workspace.client, {
         cwd: workspace.repoPath,
@@ -1700,14 +1700,21 @@ test.describe("Settings toggle, route focus, and send shortcuts", () => {
         await pressSettingsToggleShortcut(page);
         await openSettingsSection(page, "chat");
         await expect(
-          page.getByRole("button", { name: "Send shortcut: Enter", exact: true }),
+          page.getByRole("button", { name: "Send message with: Enter", exact: true }),
         ).toBeVisible();
-        await page.getByRole("button", { name: "Send shortcut: Enter", exact: true }).click();
-        await expect(page.getByRole("menuitem")).toHaveText(["Enter", `${modifierLabel}+Enter`]);
+        await page.getByRole("button", { name: "Send message with: Enter", exact: true }).click();
+        await expect(page.getByRole("menuitem")).toHaveText([
+          "Enter",
+          "Shift+Enter",
+          `${modifierLabel}+Enter`,
+        ]);
         await page.getByRole("menuitem", { name: `${modifierLabel}+Enter`, exact: true }).click();
         await page.reload();
         await expect(
-          page.getByRole("button", { name: `Send shortcut: ${modifierLabel}+Enter`, exact: true }),
+          page.getByRole("button", {
+            name: `Send message with: ${modifierLabel}+Enter`,
+            exact: true,
+          }),
         ).toBeVisible();
         await pressSettingsToggleShortcut(page);
         await expect(composer).toBeVisible();
@@ -1726,7 +1733,7 @@ test.describe("Settings toggle, route focus, and send shortcuts", () => {
       await test.step("switch back to Enter without changing the default send behavior", async () => {
         await pressSettingsToggleShortcut(page);
         await openSettingsSection(page, "chat");
-        await selectSendingOption(page, "Send shortcut", "Enter");
+        await selectSendingOption(page, "Send message with", "Enter");
         await pressSettingsToggleShortcut(page);
         await composer.fill("Shift still edits");
         await composer.press("Shift+Enter");
@@ -1738,33 +1745,41 @@ test.describe("Settings toggle, route focus, and send shortcuts", () => {
     }
   });
 
-  test("modifier send shortcut follows Queue while an agent runs", async ({ page }) => {
-    const agent = await seedMockAgentWorkspace({
-      repoPrefix: "running-send-shortcut-",
-      title: "Running send shortcut",
-      model: "one-minute-stream",
+  for (const behavior of ["Steer", "Interrupt", "Queue"] as const) {
+    test(`modifier send shortcut follows ${behavior} while an agent runs`, async ({ page }) => {
+      const agent = await seedMockAgentWorkspace({
+        repoPrefix: "running-send-shortcut-",
+        title: "Running send shortcut",
+        model: "one-minute-stream",
+      });
+      const modifierLabel = process.platform === "darwin" ? "Cmd" : "Ctrl";
+      try {
+        await openAgentRoute(page, agent);
+        await expect(page.getByRole("textbox", { name: "Message agent..." })).toBeVisible();
+        await pressSettingsToggleShortcut(page);
+        await openSettingsSection(page, "chat");
+        await selectSendingOption(page, "Send message with", `${modifierLabel}+Enter`);
+        await selectSendingOption(page, "Default send", behavior);
+        await pressSettingsToggleShortcut(page);
+        await sendDraftWithShortcut(
+          page,
+          "Stay running while I write a follow-up",
+          "Control+Enter",
+        );
+        await expect(page.getByRole("button", { name: "Stop agent", exact: true })).toBeVisible();
+        const composer = page.getByRole("textbox", { name: "Message agent..." });
+        await composer.fill("Follow-up");
+        await composer.press("Enter");
+        await expectComposerText(composer, "Follow-up\n");
+        await composer.press("Control+Enter");
+        await expectComposerText(composer, "");
+        await expect(page.getByText("Follow-up", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Send queued message" })).toHaveCount(
+          behavior === "Queue" ? 1 : 0,
+        );
+      } finally {
+        await agent.cleanup();
+      }
     });
-    const modifierLabel = process.platform === "darwin" ? "⌘" : "Ctrl";
-    try {
-      await openAgentRoute(page, agent);
-      await expect(page.getByRole("textbox", { name: "Message agent..." })).toBeVisible();
-      await pressSettingsToggleShortcut(page);
-      await openSettingsSection(page, "chat");
-      await selectSendingOption(page, "Send shortcut", `${modifierLabel}+Enter`);
-      await selectSendingOption(page, "Default send", "Queue");
-      await pressSettingsToggleShortcut(page);
-      await sendDraftWithShortcut(page, "Stay running while I write a follow-up", "Control+Enter");
-      await expect(page.getByRole("button", { name: "Stop agent", exact: true })).toBeVisible();
-      const composer = page.getByRole("textbox", { name: "Message agent..." });
-      await composer.fill("Follow-up");
-      await composer.press("Enter");
-      await expectComposerText(composer, "Follow-up\n");
-      await composer.press("Control+Enter");
-      await expectComposerText(composer, "");
-      await expect(page.getByText("Follow-up", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Send queued message" })).toHaveCount(1);
-    } finally {
-      await agent.cleanup();
-    }
-  });
+  }
 });
