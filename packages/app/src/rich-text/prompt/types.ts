@@ -113,6 +113,8 @@ export interface PromptEditorProps {
    * inserts one. Where key presses cannot be cancelled, this is the only way to keep Enter.
    */
   reserveEnter: boolean;
+  onSubmitEditing?: () => void;
+  showSoftInputOnFocus?: boolean;
   onChangeText(text: string): void;
   onSelectionChange(selection: PromptSelection): void;
   /** Called before the editor handles a key. Never called during an IME composition. */

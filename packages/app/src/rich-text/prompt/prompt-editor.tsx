@@ -127,6 +127,8 @@ function DocumentEditor(props: PromptEditorProps & { onDirty: () => void }): Rea
     appearance,
     trailingInset,
     reserveEnter,
+    onSubmitEditing,
+    showSoftInputOnFocus,
     onChangeText,
     onSelectionChange,
     onKeyPress,
@@ -315,6 +317,8 @@ function DocumentEditor(props: PromptEditorProps & { onDirty: () => void }): Rea
         })}
         multiline
         submitBehavior={reserveEnter ? "submit" : undefined}
+        onSubmitEditing={onSubmitEditing}
+        showSoftInputOnFocus={showSoftInputOnFocus}
         scrollEnabled
         editable={editable}
         autoFocus={autoFocus}
