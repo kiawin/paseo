@@ -80,6 +80,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIosHardwareKeyboardSubmit } from "@/hooks/use-ios-hardware-keyboard-submit";
+import { useAndroidHardwareKeyboardSubmit } from "@/hooks/use-android-hardware-keyboard-submit";
 import { formatShortcut, type ShortcutKey } from "@/utils/format-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { getIsElectron, isNative, isWeb } from "@/constants/platform";
@@ -113,6 +114,7 @@ import {
 } from "./labels";
 import {
   applyDictationTranscript,
+  composerSendChordModifiers,
   computeCanStartDictation,
   resolveAlternateSendAction,
   resolveComposerSubmitBehavior,
@@ -132,9 +134,12 @@ import {
 
 const DEFAULT_SEND_KEYS: ShortcutKey[][] = [["Enter"]];
 const MOD_ENTER_SEND_KEYS: ShortcutKey[][] = [["mod", "Enter"]];
+const SHIFT_ENTER_SEND_KEYS: ShortcutKey[][] = [["shift", "Enter"]];
 
 function resolveSendKeys(sendShortcut: SendShortcut): ShortcutKey[][] {
-  return sendShortcut === "mod-enter" ? MOD_ENTER_SEND_KEYS : DEFAULT_SEND_KEYS;
+  if (sendShortcut === "mod-enter") return MOD_ENTER_SEND_KEYS;
+  if (sendShortcut === "shift-enter") return SHIFT_ENTER_SEND_KEYS;
+  return DEFAULT_SEND_KEYS;
 }
 
 export interface AttachmentMenuItem {
@@ -484,6 +489,45 @@ function handleDesktopKeyPressImpl(event: PromptKeyEvent, ctx: DesktopKeyPressCo
   ctx.handleDefaultSendAction();
 }
 
+/**
+ * iOS's hardware-keyboard command is plain Return with no modifiers, so it can only stand in for
+ * the "enter" chord. Under the modified chords, Return has to fall through to the input as a line
+ * break instead.
+ */
+function shouldSubmitOnHardwareReturn(input: {
+  isInputFocused: boolean;
+  isSendButtonDisabled: boolean;
+  sendShortcut: SendShortcut;
+}): boolean {
+  return input.isInputFocused && !input.isSendButtonDisabled && input.sendShortcut === "enter";
+}
+
+function resolveNativeSubmitHandler(input: {
+  isWeb: boolean;
+  hasHardwareKeyboard: boolean;
+  isSendButtonDisabled: boolean;
+  sendShortcut: SendShortcut;
+  onSubmit: () => void;
+}): (() => void) | undefined {
+  if (
+    input.isWeb ||
+    input.hasHardwareKeyboard ||
+    input.isSendButtonDisabled ||
+    input.sendShortcut !== "enter"
+  ) {
+    return undefined;
+  }
+  return input.onSubmit;
+}
+
+function shouldEnableAndroidHardwareKeyboard(input: {
+  hasHardwareKeyboard: boolean;
+  isInputFocused: boolean;
+  isSendButtonDisabled: boolean;
+}): boolean {
+  return input.hasHardwareKeyboard && input.isInputFocused && !input.isSendButtonDisabled;
+}
+
 interface ComposerPasteArgs {
   isConnected: boolean;
   isSubmitLoading: boolean;
@@ -731,6 +775,8 @@ interface ComposerTextSurfaceProps {
   onKeyPress: ((event: PromptKeyEvent) => void) | undefined;
   onSelectionChange: (selection: PromptSelection) => void;
   onPaste: (paste: PromptPaste) => string | null;
+  onSubmitEditing: (() => void) | undefined;
+  showSoftInputOnFocus: boolean;
   onPasteError: (message: string) => void;
   fullscreen: boolean;
   compact: boolean;
@@ -804,6 +850,8 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         onRenderedLinesChange={props.compact ? props.onRenderedLinesChange : undefined}
         tokenize={props.tokenize}
         renderToken={props.tokenize ? renderPromptToken : undefined}
+        onSubmitEditing={props.onSubmitEditing}
+        showSoftInputOnFocus={props.showSoftInputOnFocus}
       />
       {shouldShowFocusHint ? (
         <Text
@@ -1952,8 +2000,28 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         defaultSendBehavior,
         isAgentRunning,
       });
+    const onNativeSubmit = resolveNativeSubmitHandler({
+      isWeb,
+      hasHardwareKeyboard,
+      isSendButtonDisabled,
+      sendShortcut,
+      onSubmit: handleDefaultSendAction,
+    });
     useIosHardwareKeyboardSubmit({
-      isEnabled: isInputFocused && !isSendButtonDisabled,
+      isEnabled: shouldSubmitOnHardwareReturn({
+        isInputFocused,
+        isSendButtonDisabled,
+        sendShortcut,
+      }),
+      onSubmit: handleDefaultSendAction,
+    });
+    useAndroidHardwareKeyboardSubmit({
+      isEnabled: shouldEnableAndroidHardwareKeyboard({
+        hasHardwareKeyboard,
+        isInputFocused,
+        isSendButtonDisabled,
+      }),
+      sendChord: composerSendChordModifiers(sendShortcut),
       onSubmit: handleDefaultSendAction,
     });
     const submitAccessibilityLabel = resolveSubmitAccessibilityLabel({
@@ -2197,8 +2265,10 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             editable={
               !hasEmptyResult && !isDictating && !isRealtimeVoiceForCurrentAgent && !disabled
             }
-            reserveEnter={composerSubmitBehavior === "submit"}
+            reserveEnter={composerSubmitBehavior === "submit" || onNativeSubmit !== undefined}
             onKeyPress={shouldHandleKeyPress ? handleDesktopKeyPress : undefined}
+            onSubmitEditing={onNativeSubmit}
+            showSoftInputOnFocus={!hasHardwareKeyboard}
             onSelectionChange={handleSelectionChange}
             onPaste={handlePaste}
             onPasteError={handlePasteError}
@@ -2239,6 +2309,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         composerSubmitBehavior,
         shouldHandleKeyPress,
         handleDesktopKeyPress,
+        onNativeSubmit,
+        hasHardwareKeyboard,
         handleSelectionChange,
         handlePaste,
         handlePasteError,

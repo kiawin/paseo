@@ -63,6 +63,8 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
     appearance,
     trailingInset,
     reserveEnter,
+    onSubmitEditing,
+    showSoftInputOnFocus,
     onChangeText,
     onSelectionChange,
     onKeyPress,
@@ -208,6 +210,8 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
         })}
         multiline
         submitBehavior={reserveEnter ? "submit" : undefined}
+        onSubmitEditing={onSubmitEditing}
+        showSoftInputOnFocus={showSoftInputOnFocus}
         scrollEnabled
         editable={editable}
         autoFocus={autoFocus}
