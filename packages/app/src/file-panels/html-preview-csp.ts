@@ -69,6 +69,12 @@ function policyMeta(origins?: PreviewCspOrigins): string {
   return `<meta http-equiv="Content-Security-Policy" content="${buildPreviewPolicy(origins)}">`;
 }
 
+// The URL the preview document loads under, which is the only thing its base may
+// be set to. Native pins `about:blank` through the WebView's base URL; web gets
+// `about:srcdoc` from the iframe. A union rather than a string keeps the value
+// under this module's control — it is interpolated into markup unescaped.
+export type PreviewDocumentUrl = "about:blank" | "about:srcdoc";
+
 // The policy must reach the parser before any markup the document declares, and it
 // only counts if it lands in `<head>` — once the parser has moved on to `<body>`, a
 // meta http-equiv CSP is ignored outright.
@@ -81,23 +87,29 @@ function policyMeta(origins?: PreviewCspOrigins): string {
 // rule that a doctype closes at the first `>` in every state. Each of those rules
 // cost a bug before it was right.
 //
-// So the prologue isn't found, it's supplied: our doctype, then the policy, then
-// the file verbatim. The file's own doctype becomes a stray DOCTYPE token, which
-// the parser ignores wherever it appears. Standards mode is guaranteed, the policy
-// is always the first element and therefore always in the head, and no part of the
-// document has to be parsed to place it.
+// The prologue is supplied so the policy reaches the parser before page markup.
+function prologue(
+  documentUrl?: PreviewDocumentUrl,
+  origins?: PreviewCspOrigins,
+  head = "",
+): string {
+  const base = documentUrl ? `<base href="${documentUrl}">` : "";
+  return `<!doctype html>${base}${policyMeta(origins)}${head}`;
+}
 
 // Left where it is, a BOM would sit mid-document and render as a zero-width space.
 const BOM = "\uFEFF";
 
-/**
- * `head` is host-authored markup (never page content) placed right after the policy, so the policy
- * stays the first element. `origins` come from a validator, never straight from a page.
- */
+/** `head` is host-authored and follows the policy; URL overloads preserve local fragment links. */
 export function withPreviewCsp(
   html: string,
-  options: { origins?: PreviewCspOrigins; head?: string } = {},
+  options: { origins?: PreviewCspOrigins; head?: string } | PreviewDocumentUrl = {},
 ): string {
-  const prologue = `<!doctype html>${policyMeta(options.origins)}${options.head ?? ""}`;
-  return prologue + (html.startsWith(BOM) ? html.slice(BOM.length) : html);
+  const config: {
+    documentUrl?: PreviewDocumentUrl;
+    origins?: PreviewCspOrigins;
+    head?: string;
+  } = typeof options === "string" ? { documentUrl: options } : options;
+  const prefix = prologue(config.documentUrl, config.origins, config.head);
+  return prefix + (html.startsWith(BOM) ? html.slice(BOM.length) : html);
 }
