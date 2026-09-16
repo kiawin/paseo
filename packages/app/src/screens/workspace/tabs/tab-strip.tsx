@@ -1,3 +1,4 @@
+import { useSettings } from "@/hooks/use-settings";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import React, {
   createContext,
@@ -728,6 +729,7 @@ export function TabStrip({
 }: TabStripProps) {
   const isCompact = useIsCompactFormFactor();
   const newTabKeys = useShortcutKeys("paseo/workspace.tab.menu.open");
+  const showCloseButtons = useSettings((settings) => settings.showTabCloseButton);
 
   const layoutMetrics = useMemo(
     () =>
@@ -803,7 +805,7 @@ export function TabStrip({
           isDragging={isActive}
           index={index}
           tabCount={tabs.length}
-          allowCloseButton={layout.closeButtonPolicy === "all"}
+          allowCloseButton={showCloseButtons && layout.closeButtonPolicy === "all"}
           rail={rail}
           onSelect={onSelect}
           onClose={onClose}
@@ -819,6 +821,7 @@ export function TabStrip({
       activeDragTabId,
       isFocused,
       layout.closeButtonPolicy,
+      showCloseButtons,
       onClose,
       onSelect,
       rail,
