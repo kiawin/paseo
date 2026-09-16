@@ -161,6 +161,8 @@ export interface AppSettings {
   sendShortcut: SendShortcut;
   muteAudioWhileDictating: boolean;
   filePanelAssociations: Record<string, string>;
+  /** Whether workspace tabs show the inline close button. The tab menu can still close a tab. */
+  showTabCloseButton: boolean;
   /** Desktop-only preferences for implicit opens into the ordinary side pane. */
   openInSidePane: OpenInSidePanePreferences;
   pullRequestOpenLocation: PullRequestOpenLocation;
@@ -226,6 +228,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   sendShortcut: "enter",
   muteAudioWhileDictating: true,
   filePanelAssociations: {},
+  showTabCloseButton: true,
   openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
   pullRequestOpenLocation: "explorer",
   notifications: DEFAULT_NOTIFICATION_PREFERENCES,
@@ -346,6 +349,7 @@ const StoredAppSettingsSchema = z
     sendShortcut: z.enum(["enter", "shift-enter", "mod-enter"]).catch("enter"),
     muteAudioWhileDictating: z.boolean().catch(DEFAULT_CLIENT_SETTINGS.muteAudioWhileDictating),
     filePanelAssociations: z.record(z.string(), z.string()).catch({}),
+    showTabCloseButton: z.boolean().catch(true),
     openInSidePane: z
       .object({
         explorerFiles: z.boolean().catch(false),
