@@ -28,6 +28,20 @@ function lucideIconStub(file) {
   };
 }`;
 
+const paseoReanimatedWebUtilsPlugin = {
+  name: "paseo-reanimated-web-utils",
+  enforce: "pre" as const,
+  resolveId(source: string, importer?: string) {
+    if (
+      importer?.includes("react-native-reanimated/lib/module/ReanimatedModule/js-reanimated/") &&
+      (source === "./webUtils" || source.startsWith("./webUtils."))
+    ) {
+      return path.resolve(__dirname, "test-stubs/react-native-reanimated-web-utils.ts");
+    }
+    return undefined;
+  },
+};
+
 export default defineConfig({
   plugins: [
     {
@@ -203,6 +217,7 @@ export default defineConfig({
             },
           ],
         },
+        plugins: [paseoReanimatedWebUtilsPlugin],
         test: {
           name: "browser",
           fileParallelism: false,
@@ -288,6 +303,8 @@ export default defineConfig({
       "react-native-gesture-handler > hoist-non-react-statics",
       "react-native-gesture-handler > invariant",
       // Loaded by the reanimated-web-style-helpers plugin, which the dependency scan does not see.
+      // Imported only by the Reanimated web-utils stub, so discovery comes mid-run and the
+      // optimizer reload fails whichever browser test file is importing at that moment.
       "react-native-web/dist/exports/StyleSheet/compiler/createReactDOMStyle",
       "react-native-web/dist/exports/StyleSheet/preprocess",
       // Dynamically imported by the excluded react-native-enriched-markdown package;
