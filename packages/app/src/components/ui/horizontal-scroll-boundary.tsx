@@ -5,6 +5,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   type AnimatedStyle,
+  type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -47,8 +48,10 @@ export interface HorizontalViewportRange {
 export function useHorizontalScrollBoundary(options?: {
   onViewportChange?: (range: HorizontalViewportRange) => void;
   onScrollMetrics?: (offset: number, contentWidth: number, viewportWidth: number) => void;
+  sourceOffset?: SharedValue<number>;
 }) {
-  const offset = useSharedValue(0);
+  const internalOffset = useSharedValue(0);
+  const offset = options?.sourceOffset ?? internalOffset;
   const viewportWidth = useSharedValue(0);
   const contentWidth = useSharedValue(0);
   const onViewportChange = options?.onViewportChange;
@@ -84,14 +87,18 @@ export function useHorizontalScrollBoundary(options?: {
         scheduleOnRN(onScrollMetrics, x, content, width);
       }
     },
-    [onScrollMetrics, onViewportChange],
+    [offset, onScrollMetrics, onViewportChange],
   );
-  const leftShadeStyle = useAnimatedStyle(() => ({
-    opacity: Number(offset.value > EDGE_EPSILON),
-  }));
-  const rightShadeStyle = useAnimatedStyle(() => ({
-    opacity: Number(offset.value + viewportWidth.value < contentWidth.value - EDGE_EPSILON),
-  }));
+  const leftShadeStyle = useAnimatedStyle(
+    () => ({ opacity: Number(offset.value > EDGE_EPSILON) }),
+    [offset],
+  );
+  const rightShadeStyle = useAnimatedStyle(
+    () => ({
+      opacity: Number(offset.value + viewportWidth.value < contentWidth.value - EDGE_EPSILON),
+    }),
+    [offset, viewportWidth, contentWidth],
+  );
   return { onLayout, onContentSizeChange, onScroll, leftShadeStyle, rightShadeStyle };
 }
 

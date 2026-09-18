@@ -8,6 +8,7 @@ import {
 } from "@/utils/diff-layout";
 import { compactHighlightTokens } from "@/utils/diff-rendering";
 import { getInlineReviewThreadState, getSplitInlineReviewThreadState } from "@/review/geometry";
+export { graphemeBoundaries } from "@/text-measurement";
 import { advancesFor, requiresShaping } from "./text-measurement";
 import type {
   BuildDiffDocumentModelInput,
@@ -795,15 +796,6 @@ export function fragmentWidthForRange(fragment: DiffFragment, start: number, end
     width += grapheme.width;
   }
   return width;
-}
-
-export function graphemeBoundaries(text: string): number[] {
-  const boundaries = [0];
-  for (let index = 0; index < text.length; ) {
-    index = findClusterBreak(text, index);
-    boundaries.push(index);
-  }
-  return boundaries;
 }
 
 function measureCellWidth(cell: DiffCell): number {
