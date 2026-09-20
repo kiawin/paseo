@@ -4,5 +4,12 @@
 <dict>
   <key>com.apple.security.cs.allow-jit</key>
   <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <!-- The bundled daemon is where plugin subprocesses spawn osascript. -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
 </dict>
 </plist>
