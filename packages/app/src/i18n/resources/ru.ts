@@ -2343,6 +2343,7 @@ export const ru: TranslationResources = {
     },
     direct: {
       title: "Прямое подключение",
+      helper: "Введите адрес сервера Paseo.",
       fields: {
         host: "Хост",
         port: "Порт",
@@ -2744,6 +2745,8 @@ export const ru: TranslationResources = {
     used: "Использовано: {{percentage}}%",
     tokens: "Токены: {{used}} / {{max}}",
     sessionCost: "Стоимость сессии: {{cost}}",
+    promptCacheWarmMinutes: "Кэш промпта активен · осталось {{minutes}} мин",
+    promptCacheWarmUnderMinute: "Кэш промпта активен · осталось <1 мин",
     accessibility: "Использовано {{percentage}}% контекстного окна",
   },
   review: {
