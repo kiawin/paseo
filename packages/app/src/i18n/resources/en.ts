@@ -2296,6 +2296,7 @@ export const en = {
     },
     direct: {
       title: "Direct connection",
+      helper: "Enter the address of a Paseo server.",
       fields: {
         host: "Host",
         port: "Port",
@@ -2689,6 +2690,8 @@ export const en = {
     used: "{{percentage}}% used",
     tokens: "{{used}} / {{max}} tokens",
     sessionCost: "Session cost {{cost}}",
+    promptCacheWarmMinutes: "Prompt cache warm · {{minutes}}m left",
+    promptCacheWarmUnderMinute: "Prompt cache warm · <1m left",
     accessibility: "Context window {{percentage}}% used",
   },
   review: {

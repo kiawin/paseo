@@ -26,6 +26,7 @@ import {
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { normalizeAgentSnapshot } from "@/utils/agent-snapshots";
 import { resolveProviderLabel } from "@/utils/provider-definitions";
+import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
 import {
   View,
   Text,
@@ -44,10 +45,10 @@ import {
   useImperativeHandle,
   memo,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import {
   controlSizingForLayout,
@@ -58,6 +59,7 @@ import {
   toolbarGlyphsFor,
   toolbarGlyphTone,
   type ToolbarGlyph,
+  type ToolbarRing,
   toolbarSlot,
 } from "@/components/ui/control-geometry";
 import { usePanelStore, type MobilePanelView } from "@/stores/panel-store";
@@ -90,6 +92,7 @@ import {
 } from "@/stores/session-store";
 import { useFilePicker } from "@/hooks/use-file-picker";
 import { useFileDrop } from "@/components/file-drop/use-file-drop";
+import type { AgentMetric } from "@getpaseo/protocol/agent-types";
 import type { DroppedItem } from "@/components/file-drop/types";
 import {
   MessageInput,
@@ -158,7 +161,6 @@ import { RenderProfile } from "@/utils/render-profiler";
 import { AfterPaintPublication } from "@/composer/after-paint-publication";
 import { isWeb, isNative } from "@/constants/platform";
 import type { ForgeSearchItem } from "@getpaseo/protocol/messages";
-import type { AgentMetric } from "@getpaseo/protocol/agent-types";
 import type {
   AttachmentMetadata,
   ComposerAttachment,
@@ -321,6 +323,7 @@ const EMPTY_AGENT_STATE = {
   totalCostUsd: null,
   sessionMetrics: EMPTY_METRICS,
   model: null,
+  promptCacheExpiresAtMs: null,
 };
 
 function buildAgentStateSelector(serverId: string, agentId: string) {
@@ -336,8 +339,41 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
       totalCostUsd: usage?.totalCostUsd ?? null,
       sessionMetrics: agent.sessionMetrics ?? EMPTY_METRICS,
       model: agent.model ?? null,
+      promptCacheExpiresAtMs: usage?.promptCacheExpiresAtMs ?? null,
     };
   };
+}
+
+function renderContextWindowMeter(
+  serverId: string,
+  agentId: string,
+  contextWindowMaxTokens: number | null,
+  contextWindowUsedTokens: number | null,
+  totalCostUsd: number | null,
+  promptCacheExpiresAtMs: number | null,
+  showPercentage: boolean,
+  pending: boolean,
+  toolbarRing: ToolbarRing,
+): ReactElement {
+  // No early return for "no data yet": the meter draws its own empty state, and an agent that
+  // has not taken its first turn has no tokens to report. Suppressing it here hid that state.
+  return (
+    <ContextWindowMeter
+      serverId={serverId}
+      agentId={agentId}
+      maxTokens={contextWindowMaxTokens}
+      usedTokens={contextWindowUsedTokens}
+      totalCostUsd={totalCostUsd}
+      promptCacheExpiresAtMs={promptCacheExpiresAtMs}
+      showPercentage={showPercentage}
+      pending={pending}
+      toolbarRing={toolbarRing}
+    />
+  );
+}
+
+function resolveContextWindowPlacement(meter: ReactElement, reserveSlot: boolean): ReactNode {
+  return reserveSlot ? <View style={styles.contextWindowMeterSlot}>{meter}</View> : null;
 }
 
 interface RenderLeftContentArgs {
@@ -2305,31 +2341,35 @@ function ComposerContentImpl({
     ],
   );
 
-  const beforeVoiceContent = useMemo(
+  const contextWindowPending = agentState.status === "initializing" || isAgentRunning;
+  const contextWindowMeterRing = TOOLBAR_RINGS[controlSizing];
+  const contextWindowMeter = useMemo(
     () =>
-      hasAgent ? (
-        <View style={styles.contextWindowMeterSlot}>
-          <ContextWindowMeter
-            serverId={serverId}
-            agentId={agentId}
-            maxTokens={agentState.contextWindowMaxTokens}
-            usedTokens={agentState.contextWindowUsedTokens}
-            totalCostUsd={agentState.totalCostUsd}
-            sessionMetrics={agentState.sessionMetrics}
-            toolbarRing={TOOLBAR_RINGS[controlSizing]}
-          />
-        </View>
-      ) : null,
+      renderContextWindowMeter(
+        serverId,
+        agentId,
+        agentState.contextWindowMaxTokens,
+        agentState.contextWindowUsedTokens,
+        agentState.totalCostUsd,
+        agentState.promptCacheExpiresAtMs,
+        false,
+        contextWindowPending,
+        contextWindowMeterRing,
+      ),
     [
-      hasAgent,
       serverId,
       agentId,
       agentState.contextWindowMaxTokens,
       agentState.contextWindowUsedTokens,
       agentState.totalCostUsd,
-      agentState.sessionMetrics,
-      controlSizing,
+      agentState.promptCacheExpiresAtMs,
+      contextWindowPending,
+      contextWindowMeterRing,
     ],
+  );
+  const beforeVoiceContent = useMemo(
+    () => <>{resolveContextWindowPlacement(contextWindowMeter, hasAgent)}</>,
+    [contextWindowMeter, hasAgent],
   );
 
   const hasGithubAttachment = useMemo(
