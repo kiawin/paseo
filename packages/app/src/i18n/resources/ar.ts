@@ -2281,6 +2281,7 @@ export const ar: TranslationResources = {
     },
     direct: {
       title: "اتصال مباشر",
+      helper: "أدخل عنوان خادم Paseo.",
       fields: {
         host: "Host",
         port: "ميناء",
@@ -2679,6 +2680,8 @@ export const ar: TranslationResources = {
     used: "تم استخدام{{percentage}}%",
     tokens: "رموز{{used}}/{{max}}",
     sessionCost: "تكلفة الجلسة{{cost}}",
+    promptCacheWarmMinutes: "ذاكرة المطالبات نشطة · متبقٍ {{minutes}} دقيقة",
+    promptCacheWarmUnderMinute: "ذاكرة المطالبات نشطة · متبقٍ أقل من دقيقة",
     accessibility: "تم استخدام نافذة السياق{{percentage}}%",
   },
   review: {
