@@ -233,15 +233,20 @@ describe("desktop packaging", () => {
     );
 
     expect(appEntitlements).toEqual([
+      "com.apple.security.automation.apple-events",
       "com.apple.security.cs.allow-jit",
       "com.apple.security.device.audio-input",
     ]);
     expect(appEntitlements).not.toContain("com.apple.security.cs.disable-library-validation");
     expect(appEntitlements).not.toContain("com.apple.security.cs.allow-unsigned-executable-memory");
 
-    expect(inheritEntitlements).toEqual(["com.apple.security.cs.allow-jit"]);
+    expect(inheritEntitlements).toEqual([
+      "com.apple.security.automation.apple-events",
+      "com.apple.security.cs.allow-jit",
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.device.audio-input",
+    ]);
     expect(inheritEntitlements).not.toContain("com.apple.security.cs.disable-library-validation");
-    expect(inheritEntitlements).not.toContain("com.apple.security.device.audio-input");
 
     expect(pluginEntitlements).toEqual([
       "com.apple.security.cs.allow-jit",
