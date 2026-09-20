@@ -384,22 +384,41 @@ function assertDarwinBundleEntitlements(appPath, { runSync, log }) {
     {
       label: `${EXECUTABLE_NAME}.app`,
       bundlePath: appPath,
-      expectedKeys: ["com.apple.security.cs.allow-jit", "com.apple.security.device.audio-input"],
+      expectedKeys: [
+        "com.apple.security.automation.apple-events",
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.device.audio-input",
+      ],
     },
     {
       label: `${EXECUTABLE_NAME} Helper.app`,
       bundlePath: getMacHelperBundlePath(appPath, ""),
-      expectedKeys: ["com.apple.security.cs.allow-jit"],
+      expectedKeys: [
+        "com.apple.security.automation.apple-events",
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory",
+        "com.apple.security.device.audio-input",
+      ],
     },
     {
       label: `${EXECUTABLE_NAME} Helper (GPU).app`,
       bundlePath: getMacHelperBundlePath(appPath, " (GPU)"),
-      expectedKeys: ["com.apple.security.cs.allow-jit"],
+      expectedKeys: [
+        "com.apple.security.automation.apple-events",
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory",
+        "com.apple.security.device.audio-input",
+      ],
     },
     {
       label: `${EXECUTABLE_NAME} Helper (Renderer).app`,
       bundlePath: getMacHelperBundlePath(appPath, " (Renderer)"),
-      expectedKeys: ["com.apple.security.cs.allow-jit"],
+      expectedKeys: [
+        "com.apple.security.automation.apple-events",
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory",
+        "com.apple.security.device.audio-input",
+      ],
     },
     {
       label: `${EXECUTABLE_NAME} Helper (Plugin).app`,
