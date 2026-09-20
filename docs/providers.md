@@ -46,3 +46,7 @@ Never run a real updater in development, because it replaces your CLI. Use fake 
 ## Fixtures
 
 Capture Pi extension fixtures from the real extension. Record the package, version, source commit, Pi version and capture date.
+
+## Prompt cache countdown
+
+Set `AgentUsage.promptCacheExpiresAtMs` only when the provider reports a cache lifetime. Claude reports the bucket on cache writes and refreshes it on hits. Reuse the session's last bucket for a read-only hit. Stamp the current daemon time when compaction invalidates the prefix, since omitting the field preserves its previous value in the usage merge.
