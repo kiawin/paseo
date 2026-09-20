@@ -2322,6 +2322,7 @@ export const ko: TranslationResources = {
     },
     direct: {
       title: "직접 연결",
+      helper: "Paseo 서버 주소를 입력하세요.",
       fields: {
         host: "호스트",
         port: "포트",
@@ -2719,6 +2720,8 @@ export const ko: TranslationResources = {
     used: "{{percentage}}% 사용됨",
     tokens: "{{used}} / {{max}} 토큰",
     sessionCost: "세션 비용 {{cost}}",
+    promptCacheWarmMinutes: "프롬프트 캐시 유효 · {{minutes}}분 남음",
+    promptCacheWarmUnderMinute: "프롬프트 캐시 유효 · 1분 미만 남음",
     accessibility: "컨텍스트 윈도우 {{percentage}}% 사용됨",
   },
   review: {
