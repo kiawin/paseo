@@ -2343,6 +2343,7 @@ export const ja: TranslationResources = {
     },
     direct: {
       title: "直接接続",
+      helper: "Paseo サーバーのアドレスを入力します。",
       fields: {
         host: "ホスト",
         port: "ポート",
@@ -2743,6 +2744,8 @@ export const ja: TranslationResources = {
     used: "{{percentage}}%使用",
     tokens: "{{used}} / {{max}}トークン",
     sessionCost: "セッションコスト: {{cost}}",
+    promptCacheWarmMinutes: "プロンプトキャッシュ有効 · 残り{{minutes}}分",
+    promptCacheWarmUnderMinute: "プロンプトキャッシュ有効 · 残り1分未満",
     accessibility: "コンテキストウィンドウ{{percentage}}%使用",
   },
   review: {
