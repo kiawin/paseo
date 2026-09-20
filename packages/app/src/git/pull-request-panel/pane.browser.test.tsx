@@ -3,10 +3,7 @@ import type { Root } from "react-dom/client";
 import { createRegistriesRoot } from "@/core-actions/testing";
 import { within } from "@testing-library/dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-<<<<<<< HEAD
 import type { DaemonClient, FileReadResult } from "@getpaseo/client/internal/daemon-client";
-=======
->>>>>>> ff89bcb6f (feat(app): let agent message links open in the Paseo browser (#17))
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantFileLinkResolverProvider } from "@/assistant-file-links";
