@@ -2293,7 +2293,8 @@ function createToolCatalog(
           .catch((error) => {
             rejectNotification();
             throw error;
-          });
+          }
+        })();
         return formatQueuedResponse(receipt);
       }
 
