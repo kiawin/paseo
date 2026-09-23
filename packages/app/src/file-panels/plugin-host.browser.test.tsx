@@ -72,6 +72,7 @@ const PANE_CONTEXT_VALUE: PaneContextValue = {
   retargetCurrentTab: noop,
   setCurrentTabState: noop,
   openFileInWorkspace: noop,
+  convertCurrentTabToNote: () => {},
   openImportSheet: noop,
 };
 

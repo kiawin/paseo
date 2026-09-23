@@ -72,6 +72,10 @@ import type {
   AgentPermissionResolvedMessage,
   CreateAgentRequestMessage,
   CreatePaseoWorktreeRequest,
+  type NoteSearchMatch,
+  type NoteRecordPayload,
+  type ArtifactSearchMatch,
+  type ArtifactRecordPayload,
   FileDownloadTokenResponse,
   FileUploadResponse,
   NetworkTunnelCreateTicketPayload,
@@ -4208,6 +4212,376 @@ export class DaemonClientCore {
       },
     });
   }
+
+  private async streamBinaryDownload<TResponseType extends CorrelatedResponseType, TResult>(input: {
+    requestId: string;
+    message: SessionInboundMessage;
+    responseType: TResponseType;
+    sink: DownloadEntrySink;
+    signal?: AbortSignal;
+    accept: (payload: CorrelatedResponsePayload<TResponseType>) => TResult;
+  }): Promise<TResult> {
+    const { requestId } = input;
+    // `downloadEntry` and `downloadArtifact` share these registries, and both let the caller
+    // supply the id. A second registration under a live id would overwrite the first sink —
+    // frames to the wrong consumer — and its cleanup would then unregister the survivor.
+    if (this.binaryFileSinks.has(requestId) || this.activeDownloadAborts.has(requestId)) {
+      throw new Error(`Download request id ${requestId} is already in flight.`);
+    }
+
+    let receivedBytes = 0;
+    let ackedBytes = 0;
+    let writeChain: Promise<void> = Promise.resolve();
+    let settle: (() => void) | null = null;
+    let abort: ((error: Error) => void) | null = null;
+    const completion = new Promise<void>((resolve, reject) => {
+      settle = resolve;
+      abort = reject;
+    });
+    // A cancel can reject this before anything awaits it — if the request itself fails first,
+    // control leaves via that throw and never reaches `await completion`. Keep the rejection
+    // handled so it cannot surface as an unhandled rejection.
+    void completion.catch(() => undefined);
+
+    const fail = (error: Error) => {
+      abort?.(error);
+    };
+    this.activeDownloadAborts.set(requestId, fail);
+
+    const onAbortSignal = () => {
+      this.sendSessionMessage({ type: "fs.transfer.cancel", requestId });
+      fail(new Error("Download cancelled."));
+    };
+    input.signal?.addEventListener("abort", onAbortSignal, { once: true });
+
+    this.binaryFileSinks.set(requestId, {
+      onBegin: (metadata) => {
+        input.sink.onBegin?.(metadata);
+      },
+      onChunk: (chunk) => {
+        receivedBytes += chunk.byteLength;
+        writeChain = writeChain.then(() => input.sink.onChunk(chunk));
+        if (receivedBytes - ackedBytes >= TRANSFER_ACK_INTERVAL_BYTES) {
+          ackedBytes = receivedBytes;
+          this.sendSessionMessage({
+            type: "fs.transfer.ack",
+            requestId,
+            bytesReceived: receivedBytes,
+          });
+        }
+      },
+      onEnd: () => {
+        this.sendSessionMessage({
+          type: "fs.transfer.ack",
+          requestId,
+          bytesReceived: receivedBytes,
+        });
+        writeChain.then(() => settle?.()).catch(fail);
+      },
+    });
+
+    try {
+      if (input.signal?.aborted) {
+        throw new Error("Download cancelled.");
+      }
+
+      const payload = await this.sendCorrelatedRequest({
+        requestId,
+        message: input.message,
+        responseType: input.responseType,
+        options: { skipQueue: true },
+      });
+
+      const result = input.accept(payload);
+      await completion;
+      return result;
+    } finally {
+      input.signal?.removeEventListener("abort", onAbortSignal);
+      this.binaryFileSinks.delete(requestId);
+      this.activeDownloadAborts.delete(requestId);
+    }
+  }
+
+  /**
+   * Lists a project's artifacts. Metadata only — the documents themselves never travel inline.
+   *
+   * Gate on `server_info.features.artifacts` before calling.
+   */
+
+  async listArtifacts(projectId: string): Promise<ArtifactRecordPayload[]> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "artifact.list.request", projectId, requestId },
+      responseType: "artifact.list.response",
+    });
+    if (!payload.success) throw new Error(payload.error ?? "Failed to list artifacts.");
+    return payload.artifacts;
+  }
+
+  /** Gate on `server_info.features.artifactSearch` before calling. */
+
+  async searchArtifacts(projectId: string, query: string): Promise<ArtifactSearchMatch[]> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "artifact.search.request", projectId, query, requestId },
+      responseType: "artifact.search.response",
+    });
+    if (!payload.success) throw new Error(payload.error ?? "Failed to search artifacts.");
+    return payload.matches;
+  }
+
+  /** Gate on `server_info.features.notes` before calling. */
+
+  async downloadArtifact(input: DownloadArtifactInput): Promise<DownloadArtifactResult> {
+    const requestId = this.createRequestId(input.requestId);
+    return this.streamBinaryDownload({
+      requestId,
+      sink: input.sink,
+      signal: input.signal,
+      message: { type: "artifact.entry.download.request", artifactId: input.artifactId, requestId },
+      responseType: "artifact.entry.download.response",
+      accept: (payload) => {
+        if (!payload.success) throw new Error(payload.error ?? "Artifact download failed.");
+        return {
+          artifactId: payload.artifactId,
+          title: payload.title,
+          mimeType: payload.mimeType ?? "text/html",
+          size: payload.size,
+        };
+      },
+    });
+  }
+
+  /** Gate on `server_info.features.artifacts` before calling. */
+
+  async deleteArtifact(artifactId: string): Promise<void> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "artifact.delete.request", artifactId, requestId },
+      responseType: "artifact.delete.response",
+    });
+    if (!payload.success) throw new Error(payload.error ?? "Failed to delete the artifact.");
+  }
+
+  /** Gate on `server_info.features.artifacts` before calling. */
+
+  async setArtifactPinned(artifactId: string, pinned: boolean): Promise<ArtifactRecordPayload> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "artifact.pin.set.request", artifactId, pinned, requestId },
+      responseType: "artifact.pin.set.response",
+    });
+    if (!payload.success || !payload.artifact) {
+      throw new Error(payload.error ?? "Failed to update the artifact.");
+    }
+    return payload.artifact;
+  }
+
+  /** Gate on `server_info.features.artifactArchive` before calling. */
+
+  async setArtifactArchived(artifactId: string, archived: boolean): Promise<ArtifactRecordPayload> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "artifact.archive.set.request", artifactId, archived, requestId },
+      responseType: "artifact.archive.set.response",
+    });
+    if (!payload.success || !payload.artifact) {
+      throw new Error(payload.error ?? "Failed to update the artifact.");
+    }
+    return payload.artifact;
+  }
+
+  /** Gate on `server_info.features.artifactRename` before calling. Null restores the agent title. */
+  /** Gate on `server_info.features.artifactPublish` before calling. */
+
+  async publishArtifact(input: PublishArtifactInput): Promise<ArtifactRecordPayload> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "artifact.publish.request", ...input, requestId },
+      responseType: "artifact.publish.response",
+      // The document is inline, up to 10 MiB; give a slow relay link the time to carry it.
+      timeout: Math.max(
+        DEFAULT_SESSION_RPC_TIMEOUT_MS,
+        ((input.html?.length ?? 0) / 65_536) * 1000,
+      ),
+    });
+    if (!payload.success || !payload.artifact) {
+      throw new Error(payload.error ?? "Failed to publish the artifact.");
+    }
+    return payload.artifact;
+  }
+
+  async renameArtifact(artifactId: string, title: string | null): Promise<ArtifactRecordPayload> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "artifact.rename.request", artifactId, title, requestId },
+      responseType: "artifact.rename.response",
+    });
+    if (!payload.success || !payload.artifact) {
+      throw new Error(payload.error ?? "Failed to rename the artifact.");
+    }
+    return payload.artifact;
+  }
+
+  /**
+   * Uploads bytes into the workspace tree over the binary channel.
+   *
+   * Unlike `uploadFile`, which stages a composer attachment under $PASEO_HOME, this writes
+   * into the user's repository. The daemon acks every 2 MiB; sending pauses at the shared
+   * 8 MiB window so a fast client cannot outrun a slow disk or a relay.
+   *
+   * Gate on `server_info.features.workspaceFileTransfer` before calling.
+   */
+
+  async listNotes(projectId: string): Promise<NoteRecordPayload[]> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "note.list.request", projectId, requestId },
+      responseType: "note.list.response",
+    });
+    if (!payload.success) throw new Error(payload.error ?? "Failed to list notes.");
+    return payload.notes;
+  }
+
+  /** Gate on `server_info.features.notes` before calling. */
+
+  async readNote(input: ReadNoteInput | string, projectId?: string): Promise<ReadNoteResult> {
+    const normalized = typeof input === "string" ? { noteId: input, projectId } : input;
+    const requestId = this.createRequestId(normalized.requestId);
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: {
+        type: "note.read.request",
+        noteId: normalized.noteId,
+        ...(normalized.projectId ? { projectId: normalized.projectId } : {}),
+        requestId,
+      },
+      responseType: "note.read.response",
+    });
+    if (!payload.success || !payload.note || payload.body === null) {
+      throw new Error(payload.error ?? "Failed to read the note.");
+    }
+    return { note: payload.note, body: payload.body };
+  }
+
+  /** Gate on `server_info.features.notes` before calling. */
+  /** Gate on `server_info.features.notePin` before calling. */
+
+  async setNotePinned(input: {
+    noteId: string;
+    projectId: string;
+    pinned: boolean;
+  }): Promise<NoteRecordPayload> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "note.pin.set.request", ...input, requestId },
+      responseType: "note.pin.set.response",
+    });
+    if (!payload.success || !payload.note) {
+      throw new Error(payload.error ?? "Failed to pin the note.");
+    }
+    return payload.note;
+  }
+
+  /** Gate on `server_info.features.noteArchive` before calling. */
+
+  async setNoteArchived(input: {
+    noteId: string;
+    projectId: string;
+    archived: boolean;
+  }): Promise<NoteRecordPayload> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "note.archive.set.request", ...input, requestId },
+      responseType: "note.archive.set.response",
+    });
+    if (!payload.success || !payload.note) {
+      throw new Error(payload.error ?? "Failed to archive the note.");
+    }
+    return payload.note;
+  }
+
+  /** Gate on `server_info.features.noteSearch` before calling. */
+
+  async searchNotes(projectId: string, query: string): Promise<NoteSearchMatch[]> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "note.search.request", projectId, query, requestId },
+      responseType: "note.search.response",
+    });
+    if (!payload.success) throw new Error(payload.error ?? "Failed to search notes.");
+    return payload.matches;
+  }
+
+  async saveNote(input: SaveNoteInput): Promise<SaveNoteResult> {
+    const requestId = this.createRequestId(input.requestId);
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: {
+        type: "note.save.request",
+        projectId: input.projectId,
+        ...(input.noteId !== undefined ? { noteId: input.noteId } : {}),
+        body: input.body,
+        requestId,
+      },
+      responseType: "note.save.response",
+    });
+    if (!payload.success || !payload.note) {
+      throw new Error(payload.error ?? "Failed to save the note.");
+    }
+    return { note: payload.note, replacedRevision: payload.replacedRevision };
+  }
+
+  /** Gate on `server_info.features.notes` before calling. */
+
+  async deleteNote(
+    input: { noteId: string; expectedRevision: number; projectId?: string } | string,
+    expectedRevision?: number,
+  ): Promise<void> {
+    const normalized =
+      typeof input === "string"
+        ? { noteId: input, expectedRevision: expectedRevision as number }
+        : input;
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: {
+        type: "note.delete.request",
+        noteId: normalized.noteId,
+        expectedRevision: normalized.expectedRevision,
+        ...(normalized.projectId ? { projectId: normalized.projectId } : {}),
+        requestId,
+      },
+      responseType: "note.delete.response",
+    });
+    if (!payload.success) {
+      throw new NoteDeleteError(
+        payload.error ?? "Failed to delete the note.",
+        payload.currentRevision,
+      );
+    }
+  }
+
+  /**
+   * Streams one artifact's HTML over the binary channel.
+   *
+   * There is no HTTP alternative: a relay answers only its own `/ws`, `/health`, `/ready` and
+   * `/metrics`, so `GET /api/files/download` cannot reach the daemon over a relay at all — and
+   * remote access is what this feature is for.
+   *
+   * Gate on `server_info.features.artifacts` before calling.
+   */
 
   async setProjectIcon(
     projectId: string,

@@ -183,6 +183,7 @@ describe("PluginPanel params, identity, revision, and tab.state delivery", () =>
                     .getState()
                     .setTabState(WORKSPACE_KEY, tab.tabId, nextState as never),
                 openFileInWorkspace: () => {},
+                convertCurrentTabToNote: () => {},
                 openImportSheet: () => {},
               }
             : null,

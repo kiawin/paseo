@@ -15,6 +15,8 @@ describe("panel manifest", () => {
     expect(panelSupportsHost("new_tab", "explorer")).toBe(true);
     expect(panelSupportsHost("files", "explorer")).toBe(true);
     expect(panelSupportsHost("files", "main")).toBe(false);
+    expect(panelSupportsHost("notes", "explorer")).toBe(true);
+    expect(panelSupportsHost("notes", "main")).toBe(false);
     expect(panelSupportsHost("setup", "explorer")).toBe(false);
   });
 
@@ -104,6 +106,12 @@ describe("panel manifest", () => {
         params: { prNumber: 2 },
         identityKey: "2",
       }),
+    );
+  });
+
+  it("includes the note host in its resource identity", () => {
+    expect(panelResourceKey({ kind: "note", serverId: "host-a", noteId: "note-1" })).not.toBe(
+      panelResourceKey({ kind: "note", serverId: "host-b", noteId: "note-1" }),
     );
   });
 });

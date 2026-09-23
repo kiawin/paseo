@@ -38,6 +38,7 @@ export interface SearchFieldProps {
   "aria-expanded"?: boolean;
   testID?: string;
   clearTestID?: string;
+  maxLength?: number;
 }
 
 /**
@@ -62,6 +63,7 @@ export const SearchField = forwardRef<EditingTextInputHandle, SearchFieldProps>(
       "aria-expanded": ariaExpanded,
       testID,
       clearTestID,
+      maxLength,
     },
     ref,
   ) {
@@ -111,6 +113,7 @@ export const SearchField = forwardRef<EditingTextInputHandle, SearchFieldProps>(
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
+        maxLength={maxLength}
         onKeyPress={clearOnEscape ? handleKeyPress : undefined}
         role={role}
         aria-activedescendant={ariaActiveDescendant}
