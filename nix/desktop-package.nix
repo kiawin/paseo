@@ -123,7 +123,7 @@ buildNpmPackage {
     wait "$pty_pid"
 
     # Expo web export for the Electron renderer
-    ( cd packages/app && PASEO_WEB_PLATFORM=electron npx expo export --platform web )
+    ( cd packages/app && NODE_OPTIONS=--max-old-space-size=4096 PASEO_WEB_PLATFORM=electron npx expo export --platform web )
 
     ${lib.optionalString stdenv.hostPlatform.isDarwin ''
       # Let electron-builder create the native bundle layout (including helper
