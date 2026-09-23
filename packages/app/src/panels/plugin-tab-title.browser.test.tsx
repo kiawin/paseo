@@ -382,6 +382,7 @@ function makePaneContext(tab: WorkspaceTabDescriptor): PaneContextValue {
     retargetCurrentTab: noop,
     setCurrentTabState: noop,
     openFileInWorkspace: noop,
+    convertCurrentTabToNote: () => {},
     openImportSheet: noop,
   };
 }
