@@ -45,6 +45,7 @@ const PANE: PaneContextValue = {
   openTab: noop,
   openPreferredTarget: noop,
   closeCurrentTab: noop,
+  convertCurrentTabToNote: noop,
   retargetCurrentTab: noop,
   setCurrentTabState: noop,
   openFileInWorkspace: noop,
