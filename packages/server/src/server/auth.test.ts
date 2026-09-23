@@ -223,7 +223,7 @@ describe("agent MCP caller resolver", () => {
     ).toEqual({ kind: "owner", callerAgentId: "agent-2" });
   });
 
-  test("authenticates daemon password as owner and surfaces throttled verification", async () => {
+  test("reports throttled daemon password verification", async () => {
     expect(
       await resolveAgentMcpCaller({
         authorizationHeader: "Bearer correct-password",
