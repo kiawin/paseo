@@ -17,6 +17,7 @@ import type { StoredSchedule } from "@getpaseo/protocol/schedule/types";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { join } from "node:path";
+import { NoteStore } from "../../note-store.js";
 import { ArtifactStore } from "../../artifact-store.js";
 import { createTempDirSync, removeTempDirSync } from "../../../test-utils/temp-dir.js";
 import { createTestLogger } from "../../../test-utils/test-logger.js";
@@ -62,6 +63,14 @@ const PROJECT_ID = "prj-local-1";
 const REPO_CWD = createTempDirSync("paseo-conformance-repo-", { cleanup: "manual" });
 const NOW_ISO = "2026-12-20T00:00:00.000Z";
 const BROWSER_ID = "33333333-3333-4333-8333-333333333333";
+
+const noteStore = new NoteStore(join(REPO_CWD, "notes"), createTestLogger());
+const EXAMPLE_NOTE = "Conformance note";
+let exampleNoteId: string;
+beforeAll(async () => {
+  const saved = await noteStore.save({ projectId: PROJECT_ID, body: EXAMPLE_NOTE });
+  exampleNoteId = saved.record.noteId;
+});
 
 afterAll(() => {
   removeTempDirSync(REPO_CWD);
@@ -688,6 +697,7 @@ function createConformanceDeps(options?: {
     workspaceRegistry,
     artifactStore: new ArtifactStore(join(REPO_CWD, "artifacts"), createTestLogger()),
     projectRegistry,
+    noteStore,
     workspaceScripts,
     terminalManager,
     scheduleService,
@@ -708,6 +718,14 @@ function createConformanceDeps(options?: {
 
 const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
   speak: { text: "Hello world" },
+  list_notes: {},
+  get read_note() { return { noteId: exampleNoteId }; },
+  search_notes: { query: "Conformance" },
+  get pin_note() { return { noteId: exampleNoteId }; },
+  write_note: { body: "New note" },
+  get patch_note() {
+    return { noteId: exampleNoteId, edits: [{ oldText: EXAMPLE_NOTE, newText: "Patched note" }] };
+  },
   publish_artifact: { title: "Conformance artifact", html: "<p>Example</p>" },
   browser_list_hosts: {},
   browser_list_tabs: {},

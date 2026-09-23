@@ -12,6 +12,7 @@ import {
   ForgeWebSchema,
   ProviderOptionsSchema,
   UserMessageAuthorSchema,
+  type NoteRecordPayload,
   WorkspaceGitHubRuntimePayloadSchema,
 } from "@getpaseo/protocol/messages";
 import { AccessAccountSummarySchema, type AccessAccountSummary } from "@getpaseo/protocol/access";
@@ -85,6 +86,10 @@ export interface CachedTimeline {
   hasOlder: boolean;
   /** Set when these messages were captured while a turn was open and not yet caught up. */
   unsettledTurn?: UnsettledTurn;
+}
+export interface CachedNoteMetadataRead {
+  notes: NoteRecordPayload[];
+  hasInvalidRows: boolean;
 }
 
 const PERSIST_DELAY_MS = 1_000;
@@ -410,6 +415,18 @@ const StoredProjectSchema = z.strictObject({
   projectRootPath: z.string(),
   projectKind: z.enum(["git", "non_git", "directory"]),
 });
+const StoredNoteMetadataSchema = z.strictObject({
+  noteId: z.string(),
+  projectId: z.string(),
+  displayTitle: z.string(),
+  size: z.number().int().nonnegative(),
+  contentSha256: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  revision: z.number().int().positive(),
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
+});
 
 const StoredTimelineSchema = z.strictObject({
   agentId: z.string(),
@@ -436,6 +453,7 @@ type StoredTimelineItem = z.infer<typeof StoredTimelineItemSchema>;
 type StoredToolCall = Extract<StoredTimelineItem, { kind: "tool_call" }>["item"];
 type StoredWorkspace = z.infer<typeof StoredWorkspaceSchema>;
 type StoredProject = z.infer<typeof StoredProjectSchema>;
+type StoredNoteMetadata = z.infer<typeof StoredNoteMetadataSchema>;
 
 interface ReplicaCacheOptions {
   maxBytes?: number;
@@ -448,6 +466,7 @@ type StructuredReplicaUpsert =
   | { serverId: string; kind: "project"; id: string; value: ProjectDescriptor }
   | { serverId: string; kind: "timeline"; id: string; value: CachedTimeline }
   | { serverId: string; kind: "accounts"; id: string; value: readonly AccessAccountSummary[] }
+  | { serverId: string; kind: "note"; id: string; value: NoteRecordPayload }
   | { serverId: string; kind: "checkpoint"; id: string; value: DirectoryCheckpoint };
 
 const DirectoryCursorSchema = z.strictObject({
@@ -882,6 +901,20 @@ function restoreWorkspace(stored: StoredWorkspace): WorkspaceDescriptor {
     heartbeatCount: stored.heartbeatCount ?? undefined,
   });
 }
+function serializeNoteMetadata(note: NoteRecordPayload): StoredNoteMetadata {
+  return {
+    noteId: note.noteId,
+    projectId: note.projectId,
+    displayTitle: note.displayTitle,
+    size: note.size,
+    contentSha256: note.contentSha256,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    revision: note.revision,
+    ...(note.pinned ? { pinned: true } : {}),
+    ...(note.archived ? { archived: true } : {}),
+  };
+}
 
 function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
   return {
@@ -1023,11 +1056,13 @@ const writtenRowSizes = new WeakMap<ReplicaRow, ReplicaRowSize>();
 function rowSize(row: ReplicaRow): ReplicaRowSize {
   let size = writtenRowSizes.get(row);
   if (!size) {
+    const noteProjectId = row.kind === "note" ? noteProjectIdForRow(row) : undefined;
     size = {
       serverId: row.serverId,
       kind: row.kind,
       id: row.id,
       bytes: replicaPayloadBytes(row.payload),
+      ...(noteProjectId !== undefined ? { noteProjectId } : {}),
     };
     writtenRowSizes.set(row, size);
   }
@@ -1071,18 +1106,27 @@ interface PendingReplicaBatch {
   upserts: Map<string, StructuredReplicaUpsert>;
   deletes: Map<string, ReplicaRowKey>;
   baselines: Set<string>;
+  noteBaselines: Map<string, { serverId: string; projectId: string }>;
 }
 
 function createPendingBatch(): PendingReplicaBatch {
-  return { upserts: new Map(), deletes: new Map(), baselines: new Set() };
+  return { upserts: new Map(), deletes: new Map(), baselines: new Set(), noteBaselines: new Map() };
 }
 
 function isPendingBatchEmpty(batch: PendingReplicaBatch): boolean {
-  return batch.upserts.size === 0 && batch.deletes.size === 0 && batch.baselines.size === 0;
+  return (
+    batch.upserts.size === 0 &&
+    batch.deletes.size === 0 &&
+    batch.baselines.size === 0 &&
+    batch.noteBaselines.size === 0
+  );
 }
 
 function dropBatchHost(batch: PendingReplicaBatch, serverId: string): void {
   batch.baselines.delete(serverId);
+  for (const [key, baseline] of batch.noteBaselines) {
+    if (baseline.serverId === serverId) batch.noteBaselines.delete(key);
+  }
   for (const [key, row] of batch.upserts) {
     if (row.serverId === serverId) batch.upserts.delete(key);
   }
@@ -1093,6 +1137,12 @@ function dropBatchHost(batch: PendingReplicaBatch, serverId: string): void {
 
 function hasBatchChangesForRead(batch: PendingReplicaBatch, read: ReplicaRead): boolean {
   if (batch.baselines.has(read.serverId) && read.kinds.some((kind) => isDirectoryRow({ kind }))) {
+    return true;
+  }
+  if (
+    read.kinds.includes("note") &&
+    [...batch.noteBaselines.values()].some((baseline) => baseline.serverId === read.serverId)
+  ) {
     return true;
   }
   for (const row of batch.upserts.values()) {
@@ -1106,6 +1156,9 @@ function hasBatchChangesForRead(batch: PendingReplicaBatch, read: ReplicaRead): 
 
 function hasBatchHostChanges(batch: PendingReplicaBatch, serverId: string): boolean {
   if (batch.baselines.has(serverId)) return true;
+  if ([...batch.noteBaselines.values()].some((baseline) => baseline.serverId === serverId)) {
+    return true;
+  }
   for (const row of batch.upserts.values()) {
     if (row.serverId === serverId) return true;
   }
@@ -1172,6 +1225,15 @@ function matchesReplicaRead(read: ReplicaRead, row: ReplicaRowKey): boolean {
   );
 }
 
+function noteProjectIdForRow(row: ReplicaRow): string | undefined {
+  if (row.kind !== "note") return undefined;
+  try {
+    const parsed = StoredNoteMetadataSchema.safeParse(parseJsonPayload(row.payload));
+    return parsed.success && parsed.data.noteId === row.id ? parsed.data.projectId : undefined;
+  } catch {
+    return undefined;
+  }
+}
 export class ReplicaCache {
   private readonly activeServerIds = new Set<string>();
   private readonly activeReads = new Set<ReplicaRead>();
@@ -1277,6 +1339,22 @@ export class ReplicaCache {
     return result;
   }
 
+  async readNoteMetadata(serverId: string): Promise<CachedNoteMetadataRead> {
+    const rows = await this.readRows(serverId, ["note"]);
+    const notes: NoteRecordPayload[] = [];
+    const invalidRows: ReplicaRow[] = [];
+    for (const row of rows) {
+      try {
+        const stored = parseStoredPayload(StoredNoteMetadataSchema, row.payload);
+        if (stored.noteId !== row.id) throw new Error("Replica note row id mismatch");
+        notes.push(stored);
+      } catch {
+        invalidRows.push(row);
+      }
+    }
+    await Promise.all(invalidRows.map((row) => this.deleteInvalidRow(row)));
+    return { notes, hasInvalidRows: invalidRows.length > 0 };
+  }
   async readTimeline(serverId: string, agentId: string): Promise<CachedTimeline | undefined> {
     const rows = await this.readRows(serverId, ["timeline"], [agentId]);
     const row = rows[0];
@@ -1550,6 +1628,27 @@ export class ReplicaCache {
     this.queueUpsert({ serverId, kind: "timeline", id: agentId, value: timeline });
     this.schedulePersist();
   }
+  replaceNoteMetadata(
+    serverId: string,
+    projectId: string,
+    notes: readonly NoteRecordPayload[],
+  ): void {
+    if (!this.activeServerIds.has(serverId)) return;
+    if (notes.some((note) => note.projectId !== projectId)) {
+      throw new Error("Note cache project key does not match payload");
+    }
+    this.invalidateHostReads(serverId, ["note"]);
+    this.pending.noteBaselines.set(`${serverId}\u0000${projectId}`, { serverId, projectId });
+    for (const note of notes) {
+      this.queueUpsert({ serverId, kind: "note", id: note.noteId, value: note });
+    }
+    this.schedulePersist();
+  }
+  deleteNoteMetadata(serverId: string, noteId: string): void {
+    if (!this.activeServerIds.has(serverId)) return;
+    this.queueEntityDelete(serverId, "note", noteId);
+    this.schedulePersist();
+  }
 
   commitAccounts(serverId: string, accounts: readonly AccessAccountSummary[]): void {
     if (!this.activeServerIds.has(serverId)) return;
@@ -1632,7 +1731,7 @@ export class ReplicaCache {
       try {
         await this.prepareStore();
         await this.ensureStoredIndex();
-        const changes = this.materializePendingChanges(batch);
+        const changes = await this.materializePendingChanges(batch);
         const boundedChanges = await this.fitChangesToBudget(changes, batch);
         const baselines = new Set(batch.baselines);
         if (
@@ -1720,11 +1819,42 @@ export class ReplicaCache {
     return batch;
   }
 
-  private materializePendingChanges(batch: PendingReplicaBatch): ReplicaRowChanges {
+  private async ensureStoredNoteOwnership(
+    baselines: Iterable<{ serverId: string; projectId: string }>,
+  ): Promise<void> {
+    const serverIds = new Set([...baselines].map(({ serverId }) => serverId));
+    for (const serverId of serverIds) {
+      const storedRows = this.storedRows.get(serverId);
+      if (
+        !storedRows ||
+        ![...storedRows.values()].some(
+          (row) => row.kind === "note" && row.noteProjectId === undefined,
+        )
+      ) {
+        continue;
+      }
+      // Cold indexes have keys and sizes only. Load note metadata to seed ownership; transcripts
+      // remain in the row store.
+      const noteRows = await this.rowStore.read(serverId, ["note"]);
+      const noteRowsById = new Map(noteRows.map((row) => [row.id, row]));
+      for (const row of storedRows.values()) {
+        if (row.kind !== "note" || row.noteProjectId !== undefined) continue;
+        const note = noteRowsById.get(row.id);
+        const noteProjectId = note ? noteProjectIdForRow(note) : undefined;
+        if (noteProjectId !== undefined) {
+          storedRows.set(rowKey(row), { ...row, noteProjectId });
+        }
+      }
+    }
+  }
+
+  private async materializePendingChanges(batch: PendingReplicaBatch): Promise<ReplicaRowChanges> {
     // Decided here, inside the serialized write, because eviction happens there too. A mutation
     // queued before its host was evicted would otherwise store a checkpoint without its directory.
     const isStorable = (row: ReplicaRowKey): boolean =>
-      !isDirectoryRow(row) ||
+      (!isDirectoryRow(row) && row.kind !== "note") ||
+      (row.kind === "note" &&
+        [...batch.noteBaselines.values()].some((baseline) => baseline.serverId === row.serverId)) ||
       !this.invalidatedHosts.has(row.serverId) ||
       batch.baselines.has(row.serverId);
     const deletes = new Map<string, ReplicaRowKey>();
@@ -1744,6 +1874,28 @@ export class ReplicaCache {
       );
       for (const row of this.storedRows.get(serverId)?.values() ?? []) {
         if (isDirectoryRow(row) && !replacementKeys.has(rowKey(row))) {
+          deletes.set(pendingRowKey(row), row);
+        }
+      }
+    }
+    await this.ensureStoredNoteOwnership(batch.noteBaselines.values());
+    for (const { serverId, projectId } of batch.noteBaselines.values()) {
+      const replacementKeys = new Set(
+        upserts
+          .filter(
+            (row) =>
+              row.serverId === serverId &&
+              row.kind === "note" &&
+              noteProjectIdForRow(row) === projectId,
+          )
+          .map(rowKey),
+      );
+      for (const row of this.storedRows.get(serverId)?.values() ?? []) {
+        if (
+          row.kind === "note" &&
+          row.noteProjectId === projectId &&
+          !replacementKeys.has(rowKey(row))
+        ) {
           deletes.set(pendingRowKey(row), row);
         }
       }
@@ -1770,6 +1922,9 @@ export class ReplicaCache {
       case "accounts":
         value = { accounts: upsert.value };
         break;
+      case "note":
+        value = serializeNoteMetadata(upsert.value);
+        break;
       case "checkpoint":
         value = serializeDirectoryCheckpoint(upsert.value);
         break;
@@ -1785,6 +1940,11 @@ export class ReplicaCache {
   private restorePendingChanges(batch: PendingReplicaBatch): void {
     for (const serverId of batch.baselines) {
       if (this.activeServerIds.has(serverId)) this.pending.baselines.add(serverId);
+    }
+    for (const [key, baseline] of batch.noteBaselines) {
+      if (this.activeServerIds.has(baseline.serverId) && !this.pending.noteBaselines.has(key)) {
+        this.pending.noteBaselines.set(key, baseline);
+      }
     }
     for (const key of batch.deletes.values()) {
       const pendingKey = pendingRowKey(key);
@@ -1922,6 +2082,11 @@ export class ReplicaCache {
     }
     for (const serverId of changes.baselines) {
       this.pending.baselines.add(serverId === oldServerId ? newServerId : serverId);
+    }
+    for (const [_key, baseline] of changes.noteBaselines) {
+      const next =
+        baseline.serverId === oldServerId ? { ...baseline, serverId: newServerId } : baseline;
+      this.pending.noteBaselines.set(`${next.serverId}\u0000${next.projectId}`, next);
     }
     if (this.invalidatedHosts.delete(oldServerId)) this.invalidatedHosts.add(newServerId);
   }

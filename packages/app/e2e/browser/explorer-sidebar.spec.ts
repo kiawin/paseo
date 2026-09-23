@@ -253,15 +253,10 @@ async function runExplorerPanelPluginJourney(
 
   await test.step("the + menu opens a workspace panel in Explorer", async () => {
     const menu = await openExplorerMenu(page);
-    // Singleton views already open in Explorer are absent from its launch menu.
-    await expect(menu.getByRole("menuitem")).toHaveText([
-      /^Terminal/,
-      /^Diff/,
-      "Other review",
-      "Other review summary",
-      "Review",
-      "Review summary",
-    ]);
+    await expect(menu.getByRole("menuitem", { name: "Notes", exact: true })).toBeVisible();
+    for (const opened of ["Files", "Changes", "Artifacts"]) {
+      await expect(menu.getByRole("menuitem", { name: new RegExp("^" + opened) })).toHaveCount(0);
+    }
     await expect(menu.getByRole("menuitem", { name: "Review", exact: true })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Other review", exact: true })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Review summary", exact: true })).toBeVisible();
