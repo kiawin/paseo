@@ -107,7 +107,7 @@ function markerAttributes(message: AgentMessage): Array<[string, string]> {
     ["kind", source?.kind ?? "user-message"],
     ["message-id", message.id],
   ];
-  if (source?.kind === "agent-message" || source?.kind === "agent-notification") {
+  if (source && source.kind !== "change-request-update" && source.kind !== "schedule") {
     attributes.push(["source-agent-id", source.agentId]);
     if (source.serverId) attributes.push(["source-server-id", source.serverId]);
     if (source.title) attributes.push(["source-agent-title", source.title]);

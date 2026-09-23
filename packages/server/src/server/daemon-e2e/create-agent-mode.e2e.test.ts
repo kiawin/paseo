@@ -1,31 +1,35 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { BuiltinPluginLoader } from "../plugins/builtin/index.js";
-import { createDaemonTestContext } from "../test-utils/index.js";
+import { createDaemonTestContext, type DaemonTestContext } from "../test-utils/index.js";
 import { readLocalCredential } from "../local-credential.js";
 
 test("an attended MCP caller can discover and supply a cross-provider child mode", async () => {
   const artifacts = path.join(process.cwd(), ".artifacts");
   await mkdir(artifacts, { recursive: true });
   const root = await mkdtemp(path.join(artifacts, "create-agent-mode-"));
-  const ctx = await createDaemonTestContext({ paseoHomeRoot: root, mcpEnabled: true });
+  const mcpTokenDir = path.join(root, "mcp-tokens");
+  const previousMcpTokenDir = process.env.PASEO_TEST_MCP_TOKEN_DIR;
   const mcp = new Client({ name: "mode-contract-test", version: "1" });
+  let ctx: DaemonTestContext | undefined;
   try {
+    await mkdir(mcpTokenDir, { recursive: true });
+    process.env.PASEO_TEST_MCP_TOKEN_DIR = mcpTokenDir;
+    ctx = await createDaemonTestContext({ paseoHomeRoot: root, mcpEnabled: true });
     const parent = await ctx.client.createAgent({
       provider: "claude",
       cwd: root,
       modeId: "auto",
       title: "Attended parent",
     });
-    const localToken = readLocalCredential(ctx.daemon.paseoHome)!;
+    const token = await readFile(path.join(mcpTokenDir, `${parent.id}.token`), "utf8");
     await mcp.connect(
-      new StreamableHTTPClientTransport(
-        new URL(`http://127.0.0.1:${ctx.daemon.port}/mcp/agents?callerAgentId=${parent.id}`),
-        { requestInit: { headers: { Authorization: `Bearer ${localToken}` } } },
-      ),
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${ctx.daemon.port}/mcp/agents`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      }),
     );
     const { tools } = await mcp.listTools();
     const create = tools.find((tool) => tool.name === "create_agent");
@@ -65,7 +69,9 @@ test("an attended MCP caller can discover and supply a cross-provider child mode
     expect((await ctx.client.waitForFinish(childId, 5000)).status).toBe("idle");
   } finally {
     await mcp.close();
-    await ctx.cleanup();
+    await ctx?.cleanup();
+    if (previousMcpTokenDir === undefined) delete process.env.PASEO_TEST_MCP_TOKEN_DIR;
+    else process.env.PASEO_TEST_MCP_TOKEN_DIR = previousMcpTokenDir;
     await rm(root, { recursive: true, force: true });
   }
 }, 30_000);
@@ -123,6 +129,20 @@ async function connectAgentMcp(
 async function callTool(mcp: Client, name: string, args: Record<string, unknown>) {
   const result = await mcp.callTool({ name, arguments: args });
   return result.isError ? { error: result.content } : result.structuredContent;
+}
+
+async function allowPendingDaemonModeChange(
+  ctx: DaemonTestContext,
+  agentId: string,
+): Promise<void> {
+  let request: { id: string; name: string } | undefined;
+  await vi.waitFor(async () => {
+    const snapshot = await ctx.client.fetchAgent(agentId);
+    request = snapshot?.agent.pendingPermissions.find(({ name }) => name === "daemon_approval");
+    expect(request).toBeDefined();
+  });
+  if (!request) throw new Error("Expected a daemon mode approval");
+  await ctx.client.respondToPermission(agentId, request.id, { behavior: "allow" });
 }
 
 test("a constrained caller creates Antigravity agents in any mode the harness allows", async () => {
@@ -268,16 +288,19 @@ test("a resumed Antigravity agent cannot raise its own mode after a daemon resta
         expect.objectContaining({ text: expect.stringContaining("cannot set unattended mode") }),
       ],
     });
-    expect(
-      await callTool(childMcp, "set_agent_mode", { agentId: childId, modeId: "plan" }),
-    ).toEqual({ success: true, newMode: "plan" });
+    const lowerOwnMode = callTool(childMcp, "set_agent_mode", { agentId: childId, modeId: "plan" });
+    await allowPendingDaemonModeChange(ctx2, childId);
+    expect(await lowerOwnMode).toEqual({ success: true, newMode: "plan" });
 
     // The parent's harness decides what it does to another agent's mode.
     const parentMcp = await connectAgentMcp(ctx2.daemon, caller.id);
     clients.push(parentMcp);
-    expect(
-      await callTool(parentMcp, "set_agent_mode", { agentId: childId, modeId: "auto" }),
-    ).toEqual({ success: true, newMode: "auto" });
+    const parentModeChange = callTool(parentMcp, "set_agent_mode", {
+      agentId: childId,
+      modeId: "auto",
+    });
+    await allowPendingDaemonModeChange(ctx2, caller.id);
+    expect(await parentModeChange).toEqual({ success: true, newMode: "auto" });
     expect((await ctx2.client.fetchAgent(childId))?.agent.currentModeId).toBe("auto");
   } finally {
     await Promise.all(clients.map((client) => client.close()));
@@ -285,4 +308,4 @@ test("a resumed Antigravity agent cannot raise its own mode after a daemon resta
     await ctx2?.cleanup();
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+});

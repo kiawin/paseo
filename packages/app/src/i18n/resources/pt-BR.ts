@@ -1544,6 +1544,8 @@ export const ptBR: TranslationResources = {
         pin: "Fixar no topo",
         unpin: "Desafixar",
         select: "Selecionar",
+        enableAgentTools: "Enable Paseo tools (next launch)",
+        disableAgentTools: "Disable Paseo tools (next launch)",
         archive: "Arquivar",
         archiveWorkspace: "Arquivar workspace",
         markAsRead: "Marcar como lido",
@@ -3636,6 +3638,12 @@ export const ptBR: TranslationResources = {
           hint: "Permite que o Paseo e plugins forneçam ferramentas aos agentes.",
           accessibilityLabel: "Ativar ferramentas",
           updateFailed: "Não foi possível atualizar as ferramentas.",
+        },
+        enforceReachability: en.settings.host.orchestration.enforceReachability,
+        cwdReachability: {
+          title: "Allow messages to agents in nested folders",
+          hint: "Lets an agent message any agent working in a folder inside its own. Turn this off so agents can only message agents they created, agents that created them, or agents with the same creator.",
+          accessibilityLabel: "Allow messages to agents in nested folders",
         },
         systemPrompt: {
           title: "Prompt do sistema",
