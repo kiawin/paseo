@@ -77,6 +77,8 @@ export interface MarkdownRendererProps extends MarkdownImageContext {
   external?: boolean;
 }
 
+export type { RemoteImageBehavior } from "./image-policy";
+
 /** All Markdown surfaces share the same engine and source adaptation. */
 export const MarkdownRenderer = memo(function MarkdownRenderer(props: MarkdownRendererProps) {
   const [split] = useState(createStreamingMarkdownSplitter);
@@ -174,26 +176,30 @@ const MarkdownPart = memo(function MarkdownPart({
     (environmentMatchesHost && environment.client?.readFile
       ? { readFile: environment.client.readFile.bind(environment.client) }
       : undefined);
+  const [loadedRemoteImageSources, setLoadedRemoteImageSources] =
+    useState<ReadonlySet<string>>(EMPTY_REMOTE_IMAGES);
   const stabilizerRef = useRef<ReturnType<typeof createStreamingMarkdownStabilizer> | null>(null);
   const stabilizedText = useMemo(() => {
     if (!streaming || preStabilized) return text;
     return (stabilizerRef.current ??= createStreamingMarkdownStabilizer()).stabilize(text);
   }, [streaming, preStabilized, text]);
-  const { markdown, imageSources, linkRecognition, linkSource } = useMarkdownSource(
-    stabilizedText,
-    {
-      workspaceRoot: environmentMatchesHost ? environment.workspaceRoot : undefined,
-      serverId: environment.serverId,
-      ...imageContext,
-      client,
-    },
-    {
-      commandNames: commandHints?.names,
-      forgeReferencePattern: forgeShorthand?.pattern,
-      external,
-    },
-    imageOccurrence,
-  );
+  const { markdown, imageSources, linkRecognition, linkSource, remoteImagePlaceholders } =
+    useMarkdownSource(
+      stabilizedText,
+      {
+        workspaceRoot: environmentMatchesHost ? environment.workspaceRoot : undefined,
+        serverId: environment.serverId,
+        ...imageContext,
+        client,
+        loadedRemoteImageSources,
+      },
+      {
+        commandNames: commandHints?.names,
+        forgeReferencePattern: forgeShorthand?.pattern,
+        external,
+      },
+      imageOccurrence,
+    );
   const [image, setImage] = useState<ImageLightboxSource | null>(null);
   const openLinkMenu = useAssistantLinkContextMenu();
   // What a link is, for pressing it and for its menu alike.
@@ -240,6 +246,16 @@ const MarkdownPart = memo(function MarkdownPart({
     return { kind: "path", source: link.source, inspection, workspace };
   });
   const pressImage = useStableEvent(({ url }: { url: string }) => {
+    const remoteSource = remoteImagePlaceholders.get(url);
+    if (remoteSource) {
+      setLoadedRemoteImageSources((current) => {
+        if (current.has(remoteSource)) return current;
+        const next = new Set(current);
+        next.add(remoteSource);
+        return next;
+      });
+      return;
+    }
     if (url !== PENDING_MARKDOWN_IMAGE) setImage({ type: "uri", uri: url });
   });
   const closeImage = useStableEvent(() => setImage(null));
@@ -282,3 +298,5 @@ const MarkdownPart = memo(function MarkdownPart({
     </MarkdownStreamingContext.Provider>
   );
 });
+
+const EMPTY_REMOTE_IMAGES: ReadonlySet<string> = new Set();
