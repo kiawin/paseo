@@ -15,7 +15,8 @@ import { approveClientPluginsInUi } from "../support/helpers/plugin-execution-ap
 import { withDirectoryPlugin } from "../support/helpers/plugin-timeline";
 import { createWsTextFrameDecoder } from "../support/helpers/ws-frames";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
-import { getE2EDaemonPort, getE2EMcpRequestInit } from "../support/helpers/daemon-port";
+import { getE2EDaemonPort } from "../support/helpers/daemon-port";
+import { readAgentMcpToken } from "../support/helpers/subagents";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -306,8 +307,12 @@ async function callPaseoToolAs(
   const mcp = new Client({ name: "turn-collapse-e2e", version: "1" });
   await mcp.connect(
     new StreamableHTTPClientTransport(
-      new URL(`http://127.0.0.1:${getE2EDaemonPort()}/mcp/agents?callerAgentId=${callerAgentId}`),
-      { requestInit: getE2EMcpRequestInit() },
+      new URL(`http://127.0.0.1:${getE2EDaemonPort()}/mcp/agents`),
+      {
+        requestInit: {
+          headers: { Authorization: `Bearer ${await readAgentMcpToken(callerAgentId)}` },
+        },
+      },
     ),
   );
   try {
@@ -331,7 +336,11 @@ test("a delegated child reports each turn end as a compact tool call until its o
     });
   });
   const childNoticeFrames = () => frames.filter((frame) => frame.includes('"label":"Child"'));
-  const parent = await seedMockAgentWorkspace({ repoPrefix: "child-notices-", title: "Lead" });
+  const parent = await seedMockAgentWorkspace({
+    repoPrefix: "child-notices-",
+    title: "Lead",
+    providerOptions: { e2eUseHttpMcp: true },
+  });
   try {
     await openAgentRoute(page, parent);
     await expectComposerVisible(page);
@@ -339,7 +348,7 @@ test("a delegated child reports each turn end as a compact tool call until its o
       workspaceId: parent.workspaceId,
       title: "Child",
       provider: "mock/e2e-fast-stream",
-      settings: { modeId: "load-test" },
+      settings: { modeId: "load-test", features: { e2eUseHttpMcp: true } },
       initialPrompt: "Delegate the slow part",
     });
     const childId = String(child.agentId);
@@ -348,7 +357,7 @@ test("a delegated child reports each turn end as a compact tool call until its o
       workspaceId: parent.workspaceId,
       title: "Grandchild",
       provider: "mock/ten-second-stream",
-      settings: { modeId: "load-test" },
+      settings: { modeId: "load-test", features: { e2eUseHttpMcp: true } },
       initialPrompt: "Take your time",
     });
     const notices = page.getByRole("button", { name: /^Agent .*Child/ });

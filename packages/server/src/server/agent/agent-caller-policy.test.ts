@@ -10,6 +10,7 @@ import type { ScheduleService } from "../schedule/service.js";
 import { createProviderSnapshotManagerStub } from "../test-utils/session-stubs.js";
 import { createAgentCallerPolicy } from "./agent-caller-policy.js";
 import { AgentManager } from "./agent-manager.js";
+import { isDaemonApprovalRequestId, resolveDaemonApproval } from "./daemon-approvals.js";
 import type {
   AgentCapabilityFlags,
   AgentClient,
@@ -333,6 +334,26 @@ async function createHarness(
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
+async function allowPendingDaemonApproval(
+  agentManager: AgentManager,
+  agentId: string,
+): Promise<void> {
+  await vi.waitFor(() =>
+    expect(
+      agentManager
+        .getPendingPermissions(agentId)
+        .some((request) => isDaemonApprovalRequestId(request.id)),
+    ).toBe(true),
+  );
+  const request = agentManager
+    .getPendingPermissions(agentId)
+    .find((candidate) => isDaemonApprovalRequestId(candidate.id));
+  if (!request) throw new Error("Expected a pending daemon approval");
+  expect(resolveDaemonApproval(agentManager, agentId, request.id, { behavior: "allow" })).toBe(
+    true,
+  );
+}
+
 function remoteResolverFor(
   h: Harness,
   callerId: string,
@@ -437,29 +458,39 @@ describe("agent MCP caller authorization policy", () => {
     const codex = await h.spawn("codex", { modeId: "auto" });
     const planCatalog = h.catalogFor(planCaller.id);
 
-    await expect(
-      planCatalog.executeTool("set_agent_mode", { agentId: child.id, modeId: "bypassPermissions" }),
-    ).resolves.toMatchObject({
+    const childModeChange = planCatalog.executeTool("set_agent_mode", {
+      agentId: child.id,
+      modeId: "bypassPermissions",
+    });
+    await allowPendingDaemonApproval(h.agentManager, planCaller.id);
+    await expect(childModeChange).resolves.toMatchObject({
       structuredContent: { success: true, newMode: "bypassPermissions" },
     });
-    await expect(
-      planCatalog.executeTool("set_agent_mode", { agentId: unrelated.id, modeId: "acceptEdits" }),
-    ).resolves.toMatchObject({ structuredContent: { success: true, newMode: "acceptEdits" } });
-    await expect(
-      planCatalog.executeTool("update_agent", {
-        agentId: codex.id,
-        name: "Renamed",
-        settings: { modeId: "full-access", features: { approval_policy: "never" } },
-      }),
-    ).resolves.toMatchObject({ structuredContent: { success: true } });
+    const unrelatedModeChange = planCatalog.executeTool("set_agent_mode", {
+      agentId: unrelated.id,
+      modeId: "acceptEdits",
+    });
+    await allowPendingDaemonApproval(h.agentManager, planCaller.id);
+    await expect(unrelatedModeChange).resolves.toMatchObject({
+      structuredContent: { success: true, newMode: "acceptEdits" },
+    });
+    const updateCodex = planCatalog.executeTool("update_agent", {
+      agentId: codex.id,
+      name: "Renamed",
+      settings: { modeId: "full-access", features: { approval_policy: "never" } },
+    });
+    await allowPendingDaemonApproval(h.agentManager, planCaller.id);
+    await expect(updateCodex).resolves.toMatchObject({ structuredContent: { success: true } });
     expect(h.agentManager.getAgent(codex.id)?.currentModeId).toBe("full-access");
-    await expect(
-      planCatalog.executeTool("send_agent_prompt", {
-        agentId: unrelated.id,
-        prompt: "go",
-        sessionMode: "auto",
-      }),
-    ).resolves.toMatchObject({ structuredContent: expect.objectContaining({ success: true }) });
+    const promptToUnrelated = planCatalog.executeTool("send_agent_prompt", {
+      agentId: unrelated.id,
+      prompt: "go",
+      sessionMode: "auto",
+    });
+    await allowPendingDaemonApproval(h.agentManager, planCaller.id);
+    await expect(promptToUnrelated).resolves.toMatchObject({
+      structuredContent: expect.objectContaining({ success: true }),
+    });
     expect(h.enqueued).toEqual([{ recipientId: unrelated.id, sessionMode: "auto" }]);
 
     const remote = remoteResolverFor(
@@ -595,28 +626,36 @@ describe("agent MCP caller authorization policy", () => {
     expect(h.agentManager.getAgent(autoCaller.id)?.currentModeId).toBe("auto");
 
     // Downgrading, keeping the same (even unclassified) mode, and plain renames stay allowed.
+    const downgradeMode = defaultCatalog.executeTool("set_agent_mode", {
+      agentId: defaultCaller.id,
+      modeId: "plan",
+    });
+    await allowPendingDaemonApproval(h.agentManager, defaultCaller.id);
+    await expect(downgradeMode).resolves.toMatchObject({
+      structuredContent: { success: true, newMode: "plan" },
+    });
     await expect(
-      defaultCatalog.executeTool("set_agent_mode", { agentId: defaultCaller.id, modeId: "plan" }),
-    ).resolves.toMatchObject({ structuredContent: { success: true, newMode: "plan" } });
-    await expect(
-      autoCatalog.executeTool("send_agent_prompt", {
-        agentId: autoCaller.id,
-        prompt: "go",
-        sessionMode: "acceptEdits",
-      }),
-    ).resolves.toMatchObject({ structuredContent: expect.objectContaining({ success: true }) });
-    expect(h.enqueued).toEqual([{ recipientId: autoCaller.id, sessionMode: "acceptEdits" }]);
-    await expect(
-      acpCatalog.executeTool("set_agent_mode", { agentId: reviewAcp.id, modeId: "review" }),
-    ).resolves.toMatchObject({ structuredContent: { success: true, newMode: "review" } });
-    await expect(
-      planCatalog.executeTool("update_agent", {
-        agentId: planCaller.id,
-        name: "Renamed",
-        labels: { role: "planner" },
-        settings: { modeId: "plan" },
-      }),
-    ).resolves.toMatchObject({ structuredContent: { success: true } });
+      autoCatalog.executeTool("send_agent_prompt", { agentId: autoCaller.id, prompt: "go" }),
+    ).rejects.toThrow("Cannot send a prompt to yourself");
+    expect(h.enqueued).toEqual([]);
+    const sameMode = acpCatalog.executeTool("set_agent_mode", {
+      agentId: reviewAcp.id,
+      modeId: "review",
+    });
+    await allowPendingDaemonApproval(h.agentManager, reviewAcp.id);
+    await expect(sameMode).resolves.toMatchObject({
+      structuredContent: { success: true, newMode: "review" },
+    });
+    const unchangedModeUpdate = planCatalog.executeTool("update_agent", {
+      agentId: planCaller.id,
+      name: "Renamed",
+      labels: { role: "planner" },
+      settings: { modeId: "plan" },
+    });
+    await allowPendingDaemonApproval(h.agentManager, planCaller.id);
+    await expect(unchangedModeUpdate).resolves.toMatchObject({
+      structuredContent: { success: true },
+    });
   });
 
   it("ranks self mode changes by explicit permissionTier and OpenCode built-in tiers", async () => {
@@ -648,7 +687,9 @@ describe("agent MCP caller authorization policy", () => {
     await expect(setOwnMode(acpCaller.id, "auto")).rejects.toThrow(
       "cannot set more permissive mode 'auto'",
     );
-    await expect(setOwnMode(acpCaller.id, "legacy-safe")).resolves.toMatchObject({
+    const sameTierModeChange = setOwnMode(acpCaller.id, "legacy-safe");
+    await allowPendingDaemonApproval(h.agentManager, acpCaller.id);
+    await expect(sameTierModeChange).resolves.toMatchObject({
       structuredContent: { success: true, newMode: "legacy-safe" },
     });
   });
