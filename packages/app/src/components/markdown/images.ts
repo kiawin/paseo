@@ -16,12 +16,14 @@ import type { AttachmentMetadata } from "@/attachments/types";
 import { resolveMarkdownPreviewImageSource } from "./image-source";
 import type { MarkdownMatcherPattern } from "@/markdown-matchers/pattern";
 import {
+  PENDING_MARKDOWN_IMAGE,
   prepareMarkdownSource,
   type MarkdownDestinations,
   type PreparedMarkdownSource,
 } from "./source";
 import { decodeMarkdownImage, getMarkdownImageStatus } from "./image-decoding";
 import { useMarkdownOccurrenceContext } from "./occurrence-context";
+import { isRemoteImageUrl, type RemoteImageBehavior } from "./image-policy";
 
 interface AcquiredMarkdownImage {
   uri: string;
@@ -32,6 +34,7 @@ interface AcquiredMarkdownImage {
 const MAX_DECODED_IMAGE_URLS = 256;
 const MAX_DECODED_CACHE_KEY_LENGTH = 4096;
 const decodedImageUrls = new Set<string>();
+const EMPTY_REMOTE_PLACEHOLDERS: ReadonlyMap<string, string> = new Map();
 const EMPTY_IMAGE_SOURCES: Record<string, string> = Object.freeze({});
 
 function rememberDecodedImageUrl(uri: string): void {
@@ -82,6 +85,9 @@ export interface MarkdownImageContext {
   serverId?: string;
   filePath?: string;
   itemTimestampMs?: number;
+  remoteImageBehavior?: RemoteImageBehavior;
+  remoteImageLoadLabel?: string;
+  loadedRemoteImageSources?: ReadonlySet<string>;
 }
 
 export interface MarkdownSourceLinks {
@@ -99,6 +105,7 @@ export interface ResolvedMarkdownSource {
   isBuiltInLink: PreparedMarkdownSource["isBuiltInLink"];
   builtInLinkPattern: PreparedMarkdownSource["builtInLinkPattern"];
   imageSources: Record<string, string>;
+  remoteImagePlaceholders: ReadonlyMap<string, string>;
 }
 
 export function usePreparedMarkdownSource(
@@ -144,6 +151,7 @@ export function finalizeImageFreeMarkdownSource(
     isBuiltInLink: prepared.isBuiltInLink,
     builtInLinkPattern: prepared.builtInLinkPattern,
     imageSources: EMPTY_IMAGE_SOURCES,
+    remoteImagePlaceholders: EMPTY_REMOTE_PLACEHOLDERS,
   };
 }
 
@@ -170,9 +178,17 @@ export function useResolvedMarkdownImages(
   );
   const itemTimestampMs = context.itemTimestampMs ?? occurrenceContext.itemTimestampMs;
   const httpsOnly = destinations === "https";
+  const remoteImageBehavior = context.remoteImageBehavior ?? "auto";
+  const loadedRemoteImageSources = context.loadedRemoteImageSources ?? EMPTY_REMOTE_IMAGES;
   const sources = [...new Set(prepared.images.map((image) => image.source))];
+  const isDeferredRemoteImage = (source: string) =>
+    isRemoteImageUrl(source) &&
+    remoteImageBehavior === "tap-to-load" &&
+    !loadedRemoteImageSources.has(source);
+  const isBlockedRemoteImage = (source: string) =>
+    isRemoteImageUrl(source) && remoteImageBehavior === "disabled";
   const acquisitions = sources.map((source) => {
-    if (httpsOnly) return null;
+    if (httpsOnly || isDeferredRemoteImage(source) || isBlockedRemoteImage(source)) return null;
     const resolved = resolveMarkdownPreviewImageSource({
       source,
       markdownPath: context.filePath ?? "",
@@ -262,9 +278,10 @@ export function useResolvedMarkdownImages(
   results.forEach((result, index) => {
     if (result.data) resolved.set(sources[index]!, result.data.uri);
   });
-  const displayUrls = sources.map(
-    (source) =>
-      resolved.get(source) ?? (/^(https?:|data:|blob:)/i.test(source) ? source : undefined),
+  const displayUrls = sources.map((source) =>
+    isDeferredRemoteImage(source) || isBlockedRemoteImage(source)
+      ? undefined
+      : (resolved.get(source) ?? (/^(https?:|data:|blob:)/i.test(source) ? source : undefined)),
   );
   const decoded = useLocalQueries(
     displayUrls.map((uri, index) => {
@@ -297,27 +314,52 @@ export function useResolvedMarkdownImages(
       };
     }),
   );
-  const statuses = sources.map((_source, index) =>
-    getMarkdownImageStatus({
+  const statuses = sources.map((source, index) => {
+    if (isBlockedRemoteImage(source)) return "unavailable" as const;
+    if (isDeferredRemoteImage(source)) return "pending" as const;
+    return getMarkdownImageStatus({
       canAcquire: acquisitions[index] !== null,
       url: displayUrls[index],
       acquisitionFailed: results[index].isError,
       decodeFailed:
         !preDecodedFlags[index] && (decoded[index].isError || decoded[index].isRefetchError),
       decoded: preDecodedFlags[index] || decoded[index].data === true,
-    }),
-  );
+    });
+  });
   const unavailableImages = new Set(
     sources.filter((_source, index) => statuses[index] === "unavailable"),
   );
   const pendingImages = new Set(sources.filter((_source, index) => statuses[index] === "pending"));
+  let markdown = prepared.render(resolved, unavailableImages, pendingImages);
+  const remoteImagePlaceholders = new Map<string, string>();
+  if (remoteImageBehavior === "tap-to-load") {
+    let searchStart = 0;
+    for (const image of prepared.images) {
+      const pending = pendingImages.has(image.source);
+      if (!pending) continue;
+      const markerStart = markdown.indexOf(PENDING_MARKDOWN_IMAGE, searchStart);
+      if (markerStart < 0) continue;
+      if (isDeferredRemoteImage(image.source)) {
+        const placeholder = `${PENDING_MARKDOWN_IMAGE}#paseo-remote-${encodeURIComponent(image.source)}`;
+        markdown =
+          markdown.slice(0, markerStart) +
+          placeholder +
+          markdown.slice(markerStart + PENDING_MARKDOWN_IMAGE.length);
+        remoteImagePlaceholders.set(placeholder, image.source);
+        searchStart = markerStart + placeholder.length;
+      } else {
+        searchStart = markerStart + PENDING_MARKDOWN_IMAGE.length;
+      }
+    }
+  }
   return {
-    markdown: prepared.render(resolved, unavailableImages, pendingImages),
+    markdown,
     linkRecognition: prepared.linkRecognition,
     linkSource: prepared.linkSource,
     isBuiltInLink: prepared.isBuiltInLink,
     builtInLinkPattern: prepared.builtInLinkPattern,
     imageSources: Object.fromEntries([...resolved].map(([source, url]) => [url, source])),
+    remoteImagePlaceholders,
   };
 }
 
@@ -334,3 +376,4 @@ export function useMarkdownSource(
   });
   return useResolvedMarkdownImages(prepared, context, links.destinations, occurrence, options);
 }
+const EMPTY_REMOTE_IMAGES: ReadonlySet<string> = new Set();

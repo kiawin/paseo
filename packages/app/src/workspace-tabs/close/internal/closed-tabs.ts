@@ -31,6 +31,7 @@ export function isRecoverableClosedTabTarget(target: WorkspaceTabTarget): boolea
   switch (target.kind) {
     case "terminal":
     case "draft":
+    case "note_draft":
     case "new_tab":
     case "browser":
       return false;
@@ -41,6 +42,8 @@ export function isRecoverableClosedTabTarget(target: WorkspaceTabTarget): boolea
     case "pull_request":
     case "artifacts":
     case "artifact":
+    case "notes":
+    case "note":
     case "file":
     case "working_diff":
     case "plugin":

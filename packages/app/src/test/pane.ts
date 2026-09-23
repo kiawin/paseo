@@ -33,6 +33,7 @@ export function testPane({
         openPreferredTarget: noop,
         closeCurrentTab: noop,
         retargetCurrentTab: noop,
+        convertCurrentTabToNote: noop,
         setCurrentTabState: noop,
         openFileInWorkspace: noop,
         openImportSheet: noop,

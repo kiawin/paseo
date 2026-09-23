@@ -31,6 +31,7 @@ Schema rules, capability gating, `COMPAT(...)` tags, RPC naming, and AOT validat
 Two workspaces can share one `cwd`. Right-sidebar surfaces stay consistent by keying state on what owns it:
 
 - **Directory-backed — keyed by `(serverId, cwd)`, never `workspaceId`:** git status, git diff, forge change request status, change request timeline, file preview content, and directory listings.
+- **Project-owned:** Notes metadata is scoped to a project. The [Notes replica](notes.md) owns hydration and repair for each connected host.
 - **Workspace-owned — keyed by opaque `workspaceId` (`cwd` fallback only for old payloads):** review draft comments, working diff comparison, composer attachments, and file-explorer open/expand state.
 
 Do not "fix" same-`cwd` sharing away. Re-keying directory-backed queries by `workspaceId` makes two views of the same checkout diverge. Re-keying workspace-owned state by `cwd` leaks drafts and UI state between siblings. Duplicate listing caches inside `workspaceId`-keyed explorer state are acceptable because both read the same directory.

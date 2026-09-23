@@ -12,6 +12,8 @@ Un-encodable persistence, downgrade, caching, and priority-lane invariants acros
 
 - **Artifacts:** Agent-published documents are stored separately under `$PASEO_HOME/artifacts/` and scoped to a project. See [artifacts.md](artifacts.md).
 
+- **Notes:** Note bodies use a hash of the exact project ID for their directory because legacy IDs can contain paths or remote names. See [notes.md](notes.md).
+
 ## Daemon database
 
 `$PASEO_HOME/paseo.db` uses `node:sqlite` (requires Node 22.16 or newer) and stores agents, workspaces, timelines, message queues, receipts, subscriptions, access control, and MCP tokens.

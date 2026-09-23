@@ -69,6 +69,7 @@ import {
   useSettings,
   type AgentLinkBehavior,
   type AppSettings,
+  type NoteImageBehavior,
   type Settings as EffectiveSettings,
 } from "@/hooks/use-settings";
 import { useHosts } from "@/runtime/host-runtime";
@@ -333,6 +334,17 @@ function getAgentLinkBehaviorLabel(t: TFunction, value: AgentLinkBehavior): stri
 
 const AGENT_LINK_BEHAVIOR_VALUES: AgentLinkBehavior[] = ["external", "in-app"];
 
+function getNoteImageBehaviorLabel(t: TFunction, value: NoteImageBehavior): string {
+  const labels: Record<NoteImageBehavior, string> = {
+    auto: t("settings.general.noteImages.options.auto"),
+    "tap-to-load": t("settings.general.noteImages.options.tapToLoad"),
+    disabled: t("settings.general.noteImages.options.disabled"),
+  };
+  return labels[value];
+}
+
+const NOTE_IMAGE_BEHAVIOR_VALUES: NoteImageBehavior[] = ["tap-to-load", "disabled", "auto"];
+
 // ---------------------------------------------------------------------------
 // Section components
 // ---------------------------------------------------------------------------
@@ -341,6 +353,7 @@ interface GeneralSectionProps {
   settings: AppSettings;
   isDesktopApp: boolean;
   handleAgentLinkBehaviorChange: (behavior: AgentLinkBehavior) => void;
+  handleNoteImageBehaviorChange: (behavior: NoteImageBehavior) => void;
   handleLanguageChange: (language: AppLanguage) => void;
 }
 
@@ -357,6 +370,29 @@ function AgentLinkBehaviorMenuItem({
   selected,
   onChange,
 }: AgentLinkBehaviorMenuItemProps) {
+  const handleSelect = useCallback(() => {
+    onChange(value);
+  }, [onChange, value]);
+  return (
+    <DropdownMenuItem selected={selected} onSelect={handleSelect}>
+      {label}
+    </DropdownMenuItem>
+  );
+}
+
+interface NoteImageBehaviorMenuItemProps {
+  value: NoteImageBehavior;
+  label: string;
+  selected: boolean;
+  onChange: (value: NoteImageBehavior) => void;
+}
+
+function NoteImageBehaviorMenuItem({
+  value,
+  label,
+  selected,
+  onChange,
+}: NoteImageBehaviorMenuItemProps) {
   const handleSelect = useCallback(() => {
     onChange(value);
   }, [onChange, value]);
@@ -395,6 +431,7 @@ function GeneralSection({
   settings,
   isDesktopApp,
   handleAgentLinkBehaviorChange,
+  handleNoteImageBehaviorChange,
   handleLanguageChange,
 }: GeneralSectionProps) {
   const { t, i18n } = useTranslation();
@@ -462,6 +499,32 @@ function GeneralSection({
             </DropdownMenu>
           </SettingsRow>
         ) : null}
+        <SettingsRow
+          label={t("settings.general.noteImages.label")}
+          hint={t("settings.general.noteImages.description")}
+        >
+          <DropdownMenu>
+            <DropdownTrigger
+              accessibilityRole="button"
+              accessibilityLabel={t("settings.general.noteImages.accessibilityLabel", {
+                value: getNoteImageBehaviorLabel(t, settings.noteImageBehavior),
+              })}
+            >
+              {getNoteImageBehaviorLabel(t, settings.noteImageBehavior)}
+            </DropdownTrigger>
+            <DropdownMenuContent side="bottom" align="end" width={220}>
+              {NOTE_IMAGE_BEHAVIOR_VALUES.map((value) => (
+                <NoteImageBehaviorMenuItem
+                  key={value}
+                  value={value}
+                  label={getNoteImageBehaviorLabel(t, value)}
+                  selected={settings.noteImageBehavior === value}
+                  onChange={handleNoteImageBehaviorChange}
+                />
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SettingsRow>
         <PluginExecutionBypassRow />
         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
       </SettingsCard>
@@ -1650,12 +1713,13 @@ function SettingsScreenContent({ view, onContentLayout }: SettingsScreenProps) {
     [updateSettings],
   );
 
-  const handleUseLegacyTerminalRendererChange = useCallback(
-    (useLegacyTerminalRenderer: boolean) => {
-      void updateSettings({ useLegacyTerminalRenderer });
+  const handleNoteImageBehaviorChange = useCallback(
+    (behavior: NoteImageBehavior) => {
+      void updateSettings({ noteImageBehavior: behavior });
     },
     [updateSettings],
   );
+
   const handlePlaybackTest = useCallback(async () => {
     if (!voiceAudioEngine || isPlaybackTestRunning) {
       return;
@@ -1931,6 +1995,7 @@ function SettingsScreenContent({ view, onContentLayout }: SettingsScreenProps) {
                 settings={settings}
                 isDesktopApp={isDesktopApp}
                 handleAgentLinkBehaviorChange={handleAgentLinkBehaviorChange}
+                handleNoteImageBehaviorChange={handleNoteImageBehaviorChange}
                 handleLanguageChange={handleLanguageChange}
               />
               {isDesktopApp ? <IntegrationsSection /> : null}

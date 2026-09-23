@@ -213,6 +213,8 @@ export interface MarkdownRendererProps extends MarkdownImageContext {
   occurrenceKey?: string;
 }
 
+export type { RemoteImageBehavior } from "./image-policy";
+
 /** All Markdown surfaces share the same engine and source adaptation. */
 export const MarkdownRenderer = memo(function MarkdownRenderer(props: MarkdownRendererProps) {
   const splitRef = useRef<ReturnType<typeof createStreamingMarkdownSplitter> | null>(null);
@@ -556,15 +558,30 @@ function MarkdownPartWithImages({
   imageOccurrence: string;
   ephemeralOccurrence?: boolean;
 }) {
+  const [loadedRemoteImageSources, setLoadedRemoteImageSources] =
+    useState<ReadonlySet<string>>(EMPTY_REMOTE_IMAGES);
   const source = useResolvedMarkdownImages(
     prepared,
-    resolveHostImageContext(destinations, imageContext, bodyProps.environment),
+    {
+      ...resolveHostImageContext(destinations, imageContext, bodyProps.environment),
+      loadedRemoteImageSources,
+    },
     destinations,
     imageOccurrence,
     { ephemeral: ephemeralOccurrence },
   );
   const [image, setImage] = useState<ImageLightboxSource | null>(null);
   const pressImage = useStableEvent(({ url }: { url: string }) => {
+    const remoteSource = source.remoteImagePlaceholders.get(url);
+    if (remoteSource) {
+      setLoadedRemoteImageSources((current) => {
+        if (current.has(remoteSource)) return current;
+        const next = new Set(current);
+        next.add(remoteSource);
+        return next;
+      });
+      return;
+    }
     if (url !== PENDING_MARKDOWN_IMAGE) setImage({ type: "uri", uri: url });
   });
   const closeImage = useStableEvent(() => setImage(null));
@@ -663,3 +680,5 @@ const MarkdownPart = memo(function MarkdownPart({
     />
   );
 });
+
+const EMPTY_REMOTE_IMAGES: ReadonlySet<string> = new Set();
