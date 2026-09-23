@@ -1619,6 +1619,8 @@ export const zhCN: TranslationResources = {
         pin: "置顶",
         unpin: "取消置顶",
         select: "选择",
+        enableAgentTools: "启用 Paseo 工具（下次启动时生效）",
+        disableAgentTools: "禁用 Paseo 工具（下次启动时生效）",
         archive: "归档",
         archiveWorkspace: "归档工作区",
         markAsRead: "标记为已读",
@@ -3913,6 +3915,16 @@ export const zhCN: TranslationResources = {
           hint: "允许 Paseo 和插件为智能体提供工具。",
           accessibilityLabel: "启用工具",
           updateFailed: "无法更新工具设置。",
+        },
+        enforceReachability: {
+          title: "限制智能体之间的消息",
+          hint: "智能体可以向相关智能体和在相近目录中工作的智能体发送消息。发送其他消息前会请你批准。启用后可能显示审批提示。",
+          accessibilityLabel: "限制智能体之间的消息",
+        },
+        cwdReachability: {
+          title: "允许向子目录中的智能体发送消息",
+          hint: "允许智能体向在其目录下的子目录中工作的智能体发送消息。关闭后，只能向创建自己的智能体、自己创建的智能体或同一创建者创建的智能体发送消息。",
+          accessibilityLabel: "允许向子目录中的智能体发送消息",
         },
         systemPrompt: {
           title: "系统提示词",

@@ -360,7 +360,7 @@ describe("OpenCodeBridge", () => {
             z.record(z.string(), z.unknown()).parse(createDefinition.inputSchema.properties),
           ),
         );
-        const sendInput = { agentId: child.id, prompt: "Hello again" };
+        const sendInput = { agentId: child.id, prompt: "Hello again", activeTurnBehavior: "steer" };
         expect(ajv.compile(sendDefinition.inputSchema)(sendInput)).toBe(true);
         await expect(
           hooks.tool.paseo_send_agent_prompt.execute(sendInput, {

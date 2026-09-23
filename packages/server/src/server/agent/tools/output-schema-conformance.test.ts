@@ -34,9 +34,11 @@ import type { WorkspaceScriptsService } from "../../session/workspace-scripts/wo
 import type { TerminalManager } from "../../../terminal/terminal-manager.js";
 import type { TerminalSession } from "../../../terminal/terminal.js";
 import type { ScheduleService } from "../../schedule/service.js";
+import { resolveDaemonApproval } from "../daemon-approvals.js";
 import type { AgentManager, ManagedAgent } from "../agent-manager.js";
 import { createTestEnsureAgentInitialized } from "../test-utils/agent-loading.js";
 import type { AgentStorage } from "../agent-storage.js";
+import { toStoredAgentRecord } from "../agent-projections.js";
 import type { AgentMessageDelivery } from "../agent-messages/index.js";
 import type { AgentSubscriptions } from "../agent-subscriptions/index.js";
 import type { ChangeRequestWatches } from "../change-request-watches/index.js";
@@ -410,6 +412,10 @@ function createConformanceDeps(options?: {
     supersedePendingResume: () => false,
     hasPendingActivity: () => false,
     respondToPermission: async () => {},
+    publishDaemonApprovalRequested(agentId, request) {
+      resolveDaemonApproval(this, agentId, request.id, { behavior: "allow" });
+    },
+    publishDaemonApprovalResolved() {},
     listDraftControls: async () => ({ controls: [], options: {} }),
     listProviderSubagentActivity: async () => [],
   } satisfies Pick<
@@ -442,12 +448,17 @@ function createConformanceDeps(options?: {
     | "supersedePendingResume"
     | "hasPendingActivity"
     | "respondToPermission"
+    | "publishDaemonApprovalRequested"
+    | "publishDaemonApprovalResolved"
     | "listDraftControls"
     | "listProviderSubagentActivity"
   > as unknown as AgentManager;
 
   const agentStorage = {
-    get: async () => null,
+    get: async (id) => {
+      const agent = agents.get(id);
+      return agent ? toStoredAgentRecord(agent, { title: agent.config.title ?? null }) : null;
+    },
     listActive: async () => [],
     listByWorkspaces: async () => [],
     lastUserMessageAtByWorkspace: async () => new Map(),

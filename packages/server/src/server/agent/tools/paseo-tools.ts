@@ -119,6 +119,7 @@ import {
   waitForAgentRunStartWithTimeout,
 } from "../agent-prompt.js";
 import { respondToAgentPermission } from "../permission-response.js";
+import { isDaemonApprovalRequestId, requestDaemonApproval } from "../daemon-approvals.js";
 import {
   archiveAgentCommand,
   cancelAgentRunCommand,
@@ -161,6 +162,154 @@ import {
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { isPaseoToolEnabled } from "../paseo-tool-policy.js";
 import { createAgentCallerPolicy } from "../agent-caller-policy.js";
+
+import { getAgentReachabilityRule } from "../peer-reachability.js";
+
+async function assertAgentScopedCannotChangeMode(
+  agentManager: AgentManager,
+  callerAgentId: string | undefined,
+  targetAgentId: string,
+  modeId: string | undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!callerAgentId || modeId === undefined) return;
+  const selfChange = callerAgentId === targetAgentId;
+  const allowed = await requestDaemonApproval({
+    agentManager,
+    agentId: callerAgentId,
+    kind: "mode",
+    title: selfChange
+      ? `Allow your session mode to change to ${modeId}?`
+      : `Allow agent ${targetAgentId}'s session mode to change to ${modeId}?`,
+    description: selfChange
+      ? "The user-set session mode is already in effect. Your agent requested this change."
+      : `Your agent requested a session mode change for agent ${targetAgentId}.`,
+    metadata: { targetAgentId, modeId },
+    signal,
+  });
+  if (!allowed) {
+    throw new Error(
+      selfChange
+        ? `The user declined your request to change your session mode to ${modeId}.`
+        : `The user declined your request to change agent ${targetAgentId}'s session mode to ${modeId}.`,
+    );
+  }
+}
+
+async function enforceAgentPromptReachability(params: {
+  agentManager: AgentManager;
+  callerAgentId: string;
+  callerAgent: ManagedAgent;
+  targetRecord: StoredAgentRecord;
+  enforce: boolean;
+  cwdReachability: boolean;
+  logger: Logger;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const rule = getAgentReachabilityRule(
+    params.callerAgent,
+    params.targetRecord,
+    params.cwdReachability,
+  );
+  if (rule === "cwd") {
+    params.logger.info(
+      {
+        callerAgentId: params.callerAgentId,
+        targetAgentId: params.targetRecord.id,
+        callerCwd: params.callerAgent.cwd,
+        targetCwd: params.targetRecord.cwd,
+      },
+      "Agent prompt target reachable only by cwd rule",
+    );
+  }
+  if (rule !== null) return;
+  const warning = {
+    callerAgentId: params.callerAgentId,
+    targetAgentId: params.targetRecord.id,
+    wouldHaveDenied: true,
+  };
+  if (params.enforce) {
+    const allowed = await requestDaemonApproval({
+      agentManager: params.agentManager,
+      agentId: params.callerAgentId,
+      kind: "other",
+      title: `Allow sending to unreachable agent ${params.targetRecord.id}?`,
+      description: `Agent ${params.targetRecord.id} is not your parent, child, sibling, or in your directory tree.`,
+      metadata: { targetAgentId: params.targetRecord.id, reason: "unreachable" },
+      signal: params.signal,
+    });
+    if (!allowed)
+      throw new Error(
+        `The user declined the send to agent ${params.targetRecord.id}; it is not reachable from here.`,
+      );
+    return;
+  }
+  params.logger.warn(warning, "Agent prompt target is unreachable; would have denied");
+}
+
+function getReachabilityCallerAgent(
+  agentManager: AgentManager,
+  callerAgentId: string | undefined,
+): ManagedAgent | null {
+  return callerAgentId ? agentManager.getAgent(callerAgentId) : null;
+}
+
+async function resolveSendAgentPromptTarget(params: {
+  agentManager: AgentManager;
+  agentId: string;
+  callerAgentId: string | undefined;
+  sessionMode: string | undefined;
+  activeTurnBehavior?: string;
+  agentStorage: AgentStorage;
+  resolveCallerAgent: () => ManagedAgent | null;
+  daemonConfigStore: Pick<DaemonConfigStore, "get"> | undefined;
+  logger: Logger;
+  signal?: AbortSignal;
+}): Promise<void> {
+  await assertAgentScopedCannotChangeMode(
+    params.agentManager,
+    params.callerAgentId,
+    params.agentId,
+    params.sessionMode,
+    params.signal,
+  );
+  if (params.callerAgentId === params.agentId) {
+    throw new Error("Cannot send a prompt to yourself; use your own turn instead");
+  }
+  const targetRecord = await params.agentStorage.get(params.agentId);
+  if (!targetRecord || targetRecord.internal)
+    throw new PaseoToolInputError(`Agent not found: ${params.agentId}`);
+  if (params.callerAgentId && targetRecord.archivedAt && params.activeTurnBehavior === undefined) {
+    throw new Error(`Agent ${params.agentId} is archived; unarchive it explicitly before sending`);
+  }
+  if (!params.callerAgentId) return;
+  const callerAgent = params.resolveCallerAgent();
+  const config = params.daemonConfigStore?.get().agents?.peerMessaging;
+  const enforce = config?.enforceReachability ?? false;
+  if (!callerAgent) {
+    const warning = {
+      callerAgentId: params.callerAgentId,
+      targetAgentId: targetRecord.id,
+      wouldHaveDenied: true,
+    };
+    if (enforce)
+      throw new Error(
+        `Agent prompt caller ${params.callerAgentId} could not be resolved; send refused because caller identity could not be established.`,
+      );
+    params.logger.warn(warning, "Agent prompt caller identity unresolved; would have denied");
+    return;
+  }
+  await enforceAgentPromptReachability({
+    agentManager: params.agentManager,
+    callerAgentId: params.callerAgentId,
+    callerAgent,
+    targetRecord,
+    enforce,
+    cwdReachability: config?.cwdReachability ?? true,
+    logger: params.logger,
+    signal: params.signal,
+  });
+}
 
 export interface PaseoToolHostDependencies {
   resolveTargetUsageReports?: (
@@ -1574,7 +1723,7 @@ function createToolCatalog(
   const agentToAgentSendAgentPromptInputSchema = {
     ...commonSendAgentPromptInputSchema,
     activeTurnBehavior: AgentActiveTurnBehaviorSchema.optional().describe(
-      'Default "steer": the message joins the running turn, or waits until the turn ends if the provider cannot steer. "queue": the message waits until the running turn ends. "interrupt": the running turn stops and a new turn starts with the message. A steer or interrupt carries earlier agent-queued messages ahead of it (never human-queued items), in order.',
+      'Default "queue": the message waits until the running turn ends. "steer": the message joins the running turn, or waits until the turn ends if the provider cannot steer. "interrupt": the running turn stops and a new turn starts with the message. A steer or interrupt carries earlier agent-queued messages ahead of it (never human-queued items), in order.',
     ),
   };
   const topLevelSendAgentPromptInputSchema = {
@@ -2513,7 +2662,7 @@ function createToolCatalog(
       title: "Send agent prompt",
       description:
         scope === "agent"
-          ? "Send a message to another agent. The response waits briefly for initial dispatch (not for turn completion) without changing your subscriptions and reports `subscribed: true | false`. Its guidance says whether the message steers the running turn, waits for it to end, or interrupts it, and whether you will be notified automatically (call subscribe_agent if you are not subscribed and want lifecycle updates). By default activeTurnBehavior is steer (or queue if the provider cannot steer); pass queue to wait for turn end. The recipient reads your messages in the order you sent them. Paseo supplies caller identity."
+          ? "Send a message to another agent without changing your subscriptions. By default it queues behind a running turn and returns on admission. Explicit steer or interrupt waits briefly for dispatch, and the response describes what happened and whether you are subscribed. Call subscribe_agent for lifecycle updates. The recipient reads messages in the order you sent them. Paseo supplies caller identity."
           : "Send a prompt to an agent. With activeTurnBehavior queue, ordinary prompts wait for a running turn to end. Some provider commands can run alongside an active turn. The default is interrupt.",
       inputSchema: sendAgentPromptInputSchema,
       outputSchema: {
@@ -2527,10 +2676,22 @@ function createToolCatalog(
         guidance: z.string().optional(),
       },
     },
-    async ({ agentId: requestedAgentId, prompt, sessionMode, activeTurnBehavior }) => {
+    async ({ agentId: requestedAgentId, prompt, sessionMode, activeTurnBehavior }, context) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       const useQueue = Boolean(callerAgentId) || activeTurnBehavior === "queue";
       if (useQueue) await assertQueueRecipientExists(agentId);
+      await resolveSendAgentPromptTarget({
+        agentManager,
+        agentId,
+        callerAgentId,
+        sessionMode,
+        activeTurnBehavior,
+        agentStorage,
+        resolveCallerAgent,
+        daemonConfigStore,
+        logger: childLogger,
+        signal: context.signal,
+      });
       if (sessionMode !== undefined) {
         await callerPolicy.assertSelfWithinCeiling({ agentId, modeId: sessionMode });
       }
@@ -3109,7 +3270,7 @@ function createToolCatalog(
         success: z.boolean(),
       },
     },
-    async ({ agentId: requestedAgentId, name, labels, settings }) => {
+    async ({ agentId: requestedAgentId, name, labels, settings }, context) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       callerPolicy.assertMutableLabels(labels);
       await callerPolicy.assertSelfWithinCeiling({
@@ -3117,6 +3278,13 @@ function createToolCatalog(
         modeId: settings?.modeId,
         featurePatch: settings?.features,
       });
+      await assertAgentScopedCannotChangeMode(
+        agentManager,
+        callerAgentId,
+        agentId,
+        settings?.modeId,
+        context.signal,
+      );
       const configPatch = {
         ...(settings?.model !== undefined ? { modelId: settings.model } : {}),
         ...(settings?.modeId !== undefined ? { modeId: settings.modeId } : {}),
@@ -4316,9 +4484,16 @@ function createToolCatalog(
         newMode: z.string(),
       },
     },
-    async ({ agentId: requestedAgentId, modeId }) => {
+    async ({ agentId: requestedAgentId, modeId }, context) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       await callerPolicy.assertSelfWithinCeiling({ agentId, modeId });
+      await assertAgentScopedCannotChangeMode(
+        agentManager,
+        callerAgentId,
+        agentId,
+        modeId,
+        context.signal,
+      );
       await agentManager.applyAgentConfig(agentId, { modeId });
       return {
         content: [],
@@ -4385,6 +4560,9 @@ function createToolCatalog(
     async ({ agentId: requestedAgentId, requestId, response }) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       await callerPolicy.assertDescendant({ agentId }, "respond to permissions for");
+      if (callerAgentId && isDaemonApprovalRequestId(requestId)) {
+        throw new PaseoToolInputError("Only the user can respond to a daemon approval request");
+      }
       await respondToAgentPermission({
         agentManager,
         agentId,
