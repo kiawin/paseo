@@ -125,6 +125,7 @@ import {
 } from "./agent/timeline/index.js";
 import { openDaemonDatabase, type DaemonDatabase } from "./database/index.js";
 import { ArtifactStore } from "./artifact-store.js";
+import { NoteStore } from "./note-store.js";
 import { createExternalArtifactRecorder } from "./artifact-capture.js";
 import { AgentStorage } from "./agent/agent-storage.js";
 import { attachAgentStoragePersistence } from "./persistence-hooks.js";
@@ -655,6 +656,19 @@ function subscribeArtifactCascade(
   });
 }
 
+function subscribeNoteCascade(
+  projectRegistry: FileBackedProjectRegistry,
+  noteStore: NoteStore,
+): void {
+  projectRegistry.subscribeToPendingRemoval?.(async (projectId) => {
+    await noteStore.deleteProject(projectId);
+  });
+  projectRegistry.subscribeToMutations?.(async (mutation) => {
+    if (mutation.kind !== "remove") return;
+    await noteStore.deleteProject(mutation.projectId);
+  });
+}
+
 export async function createPaseoDaemon(
   config: PaseoDaemonConfig,
   rootLogger: Logger,
@@ -1093,6 +1107,7 @@ async function assemblePaseoDaemon({
     workspaceRegistry,
   });
   const artifactStore = new ArtifactStore(path.join(config.paseoHome, "artifacts"), logger);
+  const noteStore = new NoteStore(path.join(config.paseoHome, "notes"), logger);
   const github = createGitHubService();
   const forgeResolver = createForgeResolver({
     createService: (forge) => (forge === "github" ? github : createForgeService(forge)),
@@ -1257,6 +1272,8 @@ async function assemblePaseoDaemon({
   await workspaceLabelService.initialize();
   await artifactStore.initialize();
   subscribeArtifactCascade(projectRegistry, artifactStore);
+  await noteStore.initialize();
+  subscribeNoteCascade(projectRegistry, noteStore);
   logger.info({ elapsed: elapsed() }, "Workspace registries bootstrapped");
   const teardownArchivedWorkspaceRuntime = (workspaceId: string): void => {
     void closeWorkspaceServiceTunnels(tunnelManager, workspaceId);
@@ -2327,6 +2344,7 @@ async function assemblePaseoDaemon({
               workspaceArchiveFactory,
               projectIconStore,
               artifactStore,
+              noteStore,
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();

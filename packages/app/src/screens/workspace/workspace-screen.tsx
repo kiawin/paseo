@@ -1276,6 +1276,9 @@ function WorkspaceScreenContent({
   const panelRevisions = useWorkspaceLayoutStore(
     (state) => state.panelRevisionByWorkspace[workspaceKey],
   );
+  const convertWorkspaceNoteDraft = useWorkspaceLayoutStore(
+    (state) => state.convertNoteDraftToNote,
+  );
   const hasHydratedWorkspaces = useSessionStore(
     (state) => state.sessions[normalizedServerId]?.hasHydratedWorkspaces ?? false,
   );
@@ -2523,6 +2526,9 @@ function WorkspaceScreenContent({
         onRetargetCurrentTab: (target) => {
           commands.tabs.replace(input.tab.tabId, target);
         },
+        onConvertCurrentTabToNote: (noteId) => {
+          convertWorkspaceNoteDraft(workspaceKey, input.tab.tabId, normalizedServerId, noteId);
+        },
         onSetCurrentTabState: (state) => {
           commands.tabs.setState(input.tab.tabId, state);
         },
@@ -2545,6 +2551,8 @@ function WorkspaceScreenContent({
       openInSidePane,
       workspace,
       workspaceKey,
+      convertWorkspaceNoteDraft,
+      normalizedServerId,
       explorerSidebarPaneId,
       lastMainPaneId,
     ],

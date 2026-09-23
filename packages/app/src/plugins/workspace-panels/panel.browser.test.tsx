@@ -197,6 +197,7 @@ function buildPaneValue(tab: ReturnType<typeof collectAllTabs>[number]): PaneCon
     retargetCurrentTab: noop,
     setCurrentTabState: noop,
     openFileInWorkspace: noop,
+    convertCurrentTabToNote: () => {},
     openImportSheet: noop,
   };
 }
