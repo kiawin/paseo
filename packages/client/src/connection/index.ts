@@ -151,6 +151,7 @@ export const DEFAULT_CLIENT_CAPABILITIES = {
   [CLIENT_CAPS.timelineRewindOperations]: true,
   [CLIENT_CAPS.timelineNotifications]: true,
   [CLIENT_CAPS.artifactToolDetail]: true,
+  [CLIENT_CAPS.notes]: true,
   [CLIENT_CAPS.pluginTimelineItems]: true,
   [CLIENT_CAPS.timelineProviderSwitches]: true,
   [CLIENT_CAPS.workspaceSetupBlocked]: true,
