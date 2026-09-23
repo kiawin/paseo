@@ -2,19 +2,18 @@ import { useMemo, type ComponentProps, type PropsWithChildren, type ReactNode } 
 import { useTranslation } from "react-i18next";
 import type { GestureResponderEvent, PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import {
-  Archive,
-  CheckSquare,
-  Circle,
-  CircleCheck,
-  Copy,
-  MoreVertical,
-  Pencil,
-  Pin,
-  PinOff,
-  Tag,
-  Trash2,
-} from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import CheckSquare from "lucide-react-native/icons/square-check-big";
+import Circle from "lucide-react-native/icons/circle";
+import CircleCheck from "lucide-react-native/icons/circle-check";
+import Copy from "lucide-react-native/icons/copy";
+import MoreVertical from "lucide-react-native/icons/ellipsis-vertical";
+import Pencil from "lucide-react-native/icons/pencil";
+import Pin from "lucide-react-native/icons/pin";
+import PinOff from "lucide-react-native/icons/pin-off";
+import Wrench from "lucide-react-native/icons/wrench";
+import Tag from "lucide-react-native/icons/tag";
+import Trash2 from "lucide-react-native/icons/trash";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { isWeb } from "@/constants/platform";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
@@ -67,6 +66,7 @@ const ThemedPencil = withUnistyles(Pencil);
 const ThemedCircleCheck = withUnistyles(CircleCheck);
 const ThemedPin = withUnistyles(Pin);
 const ThemedPinOff = withUnistyles(PinOff);
+const ThemedWrench = withUnistyles(Wrench);
 const ThemedTag = withUnistyles(Tag);
 const ThemedTrash = withUnistyles(Trash2);
 
@@ -81,6 +81,7 @@ const archiveLeadingIcon = <ThemedArchive size={14} uniProps={foregroundMutedCol
 const deleteLeadingIcon = <ThemedTrash size={14} uniProps={foregroundMutedColorMapping} />;
 const pinLeadingIcon = <ThemedPin size={14} uniProps={foregroundMutedColorMapping} />;
 const unpinLeadingIcon = <ThemedPinOff size={14} uniProps={foregroundMutedColorMapping} />;
+const agentToolsLeadingIcon = <ThemedWrench size={14} uniProps={foregroundMutedColorMapping} />;
 
 /** Pointer-only, so it is always the kebab's pointer size. */
 const ARCHIVE_BUTTON_SIZE = 18;
@@ -149,6 +150,8 @@ export interface SidebarWorkspaceMenuProps {
   deleteDisabledReason?: string;
   isPinned?: boolean;
   onTogglePin?: () => void;
+  agentToolsEnabled?: boolean;
+  onToggleAgentTools?: () => void;
   openInFileManagerPath?: string | null;
   /**
    * Lifted so the row that reveals the kebab can keep it mounted while its menu is up. See
@@ -201,6 +204,8 @@ function SidebarWorkspaceMenuItems({
   deleteDisabledReason,
   isPinned,
   onTogglePin,
+  agentToolsEnabled,
+  onToggleAgentTools,
   openInFileManagerPath,
 }: SidebarWorkspaceMenuItemsProps & { surface: MenuSurface }): ReactNode {
   const { t } = useTranslation();
@@ -273,6 +278,18 @@ function SidebarWorkspaceMenuItems({
           onSelect={onTogglePin}
         >
           {isPinned ? t("sidebar.workspace.actions.unpin") : t("sidebar.workspace.actions.pin")}
+        </WorkspaceMenuItem>
+      ) : null}
+      {onToggleAgentTools ? (
+        <WorkspaceMenuItem
+          surface={surface}
+          testID={`sidebar-workspace-menu-agent-tools-${workspaceKey}`}
+          leading={agentToolsLeadingIcon}
+          onSelect={onToggleAgentTools}
+        >
+          {agentToolsEnabled === false
+            ? t("sidebar.workspace.actions.enableAgentTools")
+            : t("sidebar.workspace.actions.disableAgentTools")}
         </WorkspaceMenuItem>
       ) : null}
       {serverId && workspaceId ? (
@@ -350,6 +367,8 @@ export function SidebarWorkspaceMenu({
   deleteDisabledReason,
   isPinned,
   onTogglePin,
+  agentToolsEnabled,
+  onToggleAgentTools,
   openInFileManagerPath,
   open,
   onOpenChange,
@@ -399,6 +418,8 @@ export function SidebarWorkspaceMenu({
           deleteDisabledReason={deleteDisabledReason}
           isPinned={isPinned}
           onTogglePin={onTogglePin}
+          agentToolsEnabled={agentToolsEnabled}
+          onToggleAgentTools={onToggleAgentTools}
           openInFileManagerPath={openInFileManagerPath}
         />
       </DropdownMenuContent>
@@ -435,6 +456,8 @@ export function SidebarWorkspaceContextMenu({
   deleteDisabledReason,
   isPinned,
   onTogglePin,
+  agentToolsEnabled,
+  onToggleAgentTools,
   openInFileManagerPath,
   accessibilityLabel,
   highlightStyle,
@@ -545,6 +568,8 @@ export function SidebarWorkspaceContextMenu({
           deleteDisabledReason={deleteDisabledReason}
           isPinned={isPinned}
           onTogglePin={onTogglePin}
+          agentToolsEnabled={agentToolsEnabled}
+          onToggleAgentTools={onToggleAgentTools}
           openInFileManagerPath={openInFileManagerPath}
         />
       </ContextMenuContent>

@@ -1,7 +1,9 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { connectDaemonClient } from "./daemon-client-loader";
 import { startIsolatedHostDaemon } from "./isolated-host-daemon";
 import { seedWorkspace } from "./seed-client";
-import { getE2EDaemonPort, getE2EMcpRequestInit } from "./daemon-port";
+import { getE2EDaemonPort } from "./daemon-port";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { daemonWsRoutePattern } from "./daemon-port";
@@ -332,6 +334,13 @@ export async function detachSubagentFromTrack(page: Page, childId: string): Prom
   await detachButton.click();
 }
 
+export async function readAgentMcpToken(agentId: string): Promise<string> {
+  const directory = process.env.E2E_MCP_TOKEN_DIR;
+  if (!directory)
+    throw new Error("E2E_MCP_TOKEN_DIR is not set (expected from the worker fixture).");
+  return (await readFile(path.join(directory, `${agentId}.token`), "utf8")).trim();
+}
+
 /** The primary children come from the real agent MCP endpoint on A. */
 export async function delegateFleetThroughMcp() {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
@@ -367,6 +376,7 @@ export async function delegateFleetThroughMcp() {
       workspaceId: workspace.workspaceId,
       title: "Fleet parent",
       modeId: "load-test",
+      providerOptions: { e2eUseHttpMcp: true },
     });
     const registration = await a.addHost({
       connection: `127.0.0.1:${destination.port}`,
@@ -383,7 +393,11 @@ export async function delegateFleetThroughMcp() {
     await mcp.connect(
       new StreamableHTTPClientTransport(
         new URL(`http://127.0.0.1:${getE2EDaemonPort()}/mcp/agents?callerAgentId=${parent.id}`),
-        { requestInit: getE2EMcpRequestInit() },
+        {
+          requestInit: {
+            headers: { Authorization: `Bearer ${await readAgentMcpToken(parent.id)}` },
+          },
+        },
       ),
     );
     expect(await call("list_hosts")).toMatchObject({

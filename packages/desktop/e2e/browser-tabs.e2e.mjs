@@ -15,6 +15,7 @@ import { chromium } from "playwright";
 import { expect } from "@playwright/test";
 import { hideDeveloperToasts } from "../../app/e2e/support/developer-ui.mjs";
 import { runProfileJourney, accountFixture } from "./browser-profiles.electron.mjs";
+import { WebSocket } from "ws";
 import { runAppearanceFontSizeRegression } from "./appearance-font-size.electron.mjs";
 import { runAdaptiveThemeRegression } from "./appearance-theme.electron.mjs";
 import { runSettingsScrollRegression } from "./settings-scroll.electron.mjs";
@@ -412,17 +413,11 @@ async function callBrowserTool(client, name, args = {}) {
   return mcpPayload(await client.callTool({ name, args }), name);
 }
 
-function readLocalCredentialHeaders(paseoHome) {
-  const token = fs.readFileSync(path.join(paseoHome, "local-credential"), "utf8").trim();
-  return { headers: { Authorization: `Bearer ${token}` } };
-}
-
-async function connectBrowserToolClient(daemonPort, paseoHome, callerAgentId) {
+async function connectBrowserToolClient(daemonPort, tokenDir, callerAgentId) {
+  const callerToken = await readAgentMcpToken(tokenDir, callerAgentId);
   const transport = new StreamableHTTPClientTransport(
-    new URL(
-      `http://127.0.0.1:${daemonPort}/mcp/agents?callerAgentId=${encodeURIComponent(callerAgentId)}`,
-    ),
-    { requestInit: readLocalCredentialHeaders(paseoHome) },
+    new URL(`http://127.0.0.1:${daemonPort}/mcp/agents`),
+    { requestInit: { headers: { Authorization: `Bearer ${callerToken}` } } },
   );
   return experimental_createMCPClient({ transport });
 }
@@ -669,38 +664,50 @@ async function verifyLocalUploadContainment({ client, targetUrl, workspaceDir, r
   }
 }
 
-async function createCallerAgent(daemonPort, paseoHome, workspaceId = workspaceIds[0]) {
-  const transport = new StreamableHTTPClientTransport(
-    new URL(`http://127.0.0.1:${daemonPort}/mcp/agents`),
-    { requestInit: readLocalCredentialHeaders(paseoHome) },
-  );
-  const client = await experimental_createMCPClient({ transport });
+// The Agent MCP endpoint accepts no uncredentialed caller, so agents are created over the
+// daemon WebSocket the app itself uses.
+async function createCallerAgent(daemonPort, workspaceRoot, workspaceId = workspaceIds[0]) {
+  const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
+  const daemonClient = new DaemonClient({
+    url: `ws://127.0.0.1:${daemonPort}/ws`,
+    clientId: `desktop-browser-e2e-${workspaceId}`,
+    webSocketFactory: (url, options) =>
+      new WebSocket(url, options?.protocols, { headers: options?.headers }),
+  });
   try {
-    const response = await client.callTool({
-      name: "create_agent",
-      args: {
-        relationship: { kind: "detached" },
-        workspace: { kind: "existing", workspaceId },
-        title: "Browser desktop browser E2E caller",
-        provider: "mock/ten-second-stream",
-        settings: { modeId: "load-test" },
-        initialPrompt: "Remain available while the browser bridge regression runs.",
-      },
+    await daemonClient.connect();
+    const agent = await daemonClient.createAgent({
+      provider: "mock",
+      model: "ten-second-stream",
+      modeId: "load-test",
+      providerOptions: { e2eUseHttpMcp: true },
+      cwd: path.join(workspaceRoot, `workspace-${workspaceIds.indexOf(workspaceId) + 1}`),
+      workspaceId,
+      title: "Browser desktop browser E2E caller",
+      initialPrompt: "Remain available while the browser bridge regression runs.",
     });
-    const result = response.structuredContent;
     assert(
-      result && typeof result === "object",
-      `create_agent returned no structured payload: ${JSON.stringify(response)}`,
+      agent.workspaceId === workspaceId,
+      `Caller agent attached to unexpected workspace ${agent.workspaceId}`,
     );
-    assert(typeof result.agentId === "string", "create_agent returned no caller agent id");
-    assert(
-      result.workspaceId === workspaceId,
-      `MCP caller attached to unexpected workspace ${result.workspaceId}`,
-    );
-    return result.agentId;
+    return agent.id;
   } finally {
-    await client.close();
+    await daemonClient.close();
   }
+}
+
+// The endpoint identifies an agent by its daemon-minted token alone. The daemon writes that
+// token to PASEO_TEST_MCP_TOKEN_DIR so this out-of-process test can call as the agent.
+async function readAgentMcpToken(tokenDir, agentId) {
+  const tokenPath = path.join(tokenDir, `${agentId}.token`);
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (fs.existsSync(tokenPath)) {
+      return fs.readFileSync(tokenPath, "utf8");
+    }
+    await delay(50);
+  }
+  throw new Error(`Daemon never wrote agent ${agentId}'s MCP token to ${tokenPath}`);
 }
 
 async function readGuest(page, browserId) {
@@ -1531,7 +1538,9 @@ async function main() {
   const paseoHome = path.join(runtimeDir, "paseo-home");
   const userData = path.join(runtimeDir, "electron-user-data");
   const workspaceRoot = path.join(runtimeDir, "workspaces");
+  const mcpTokenDir = path.join(runtimeDir, "mcp-tokens");
   fs.mkdirSync(paseoHome, { recursive: true });
+  fs.mkdirSync(mcpTokenDir, { recursive: true });
 
   const [daemonPort, expoPort, cdpPort, inspectorPort, remotePort] = await Promise.all([
     reservePort(),
@@ -1568,7 +1577,14 @@ async function main() {
       "daemon",
       process.execPath,
       ["--import", "tsx", path.join(rootDir, "packages/server/scripts/dev-runner.ts")],
-      { cwd: rootDir, env: { ...commonEnv, PASEO_NODE_ENV: "development" } },
+      {
+        cwd: rootDir,
+        env: {
+          ...commonEnv,
+          PASEO_NODE_ENV: "development",
+          PASEO_TEST_MCP_TOKEN_DIR: mcpTokenDir,
+        },
+      },
       artifactDir,
     );
     children.push(daemon.child);
@@ -1660,8 +1676,8 @@ async function main() {
     }
     const { page, status } = await launchDesktop({ approveSeededPlugin: true });
     async function checkProfiles() {
-      const caller = await createCallerAgent(daemonPort, paseoHome);
-      const profileClient = await connectBrowserToolClient(daemonPort, paseoHome, caller);
+      const caller = await createCallerAgent(daemonPort, workspaceRoot);
+      const profileClient = await connectBrowserToolClient(daemonPort, mcpTokenDir, caller);
       const inspect = (expression) => evaluateDesktopWindow(inspectorPort, expression);
       try {
         return await runProfileJourney({
@@ -1738,8 +1754,8 @@ async function main() {
       });
     const checkTabDrag = async () => {
       const workspaceId = workspaceIds[2];
-      const agentId = await createCallerAgent(daemonPort, paseoHome, workspaceId);
-      const dragClient = await connectBrowserToolClient(daemonPort, paseoHome, agentId);
+      const agentId = await createCallerAgent(daemonPort, workspaceRoot, workspaceId);
+      const dragClient = await connectBrowserToolClient(daemonPort, mcpTokenDir, agentId);
       try {
         return await runBrowserTabDragRegression({
           page,
@@ -1763,28 +1779,28 @@ async function main() {
       return;
     }
     if (process.env.PASEO_DESKTOP_BROWSER_PERMISSIONS_ONLY === "1") {
-      const callerAgentId = await createCallerAgent(daemonPort, paseoHome);
-      client = await connectBrowserToolClient(daemonPort, paseoHome, callerAgentId);
+      const callerAgentId = await createCallerAgent(daemonPort, workspaceRoot);
+      client = await connectBrowserToolClient(daemonPort, mcpTokenDir, callerAgentId);
       const permissions = await checkPermissions(client);
       writeJson(path.join(artifactDir, "result.json"), { permissions });
       console.log("Desktop browser permissions regression passed.");
       return;
     }
     if (process.env.PASEO_DESKTOP_BROWSER_FOCUS_ONLY === "1") {
-      const callerAgentId = await createCallerAgent(daemonPort, paseoHome);
+      const callerAgentId = await createCallerAgent(daemonPort, workspaceRoot);
       const typingAgent = {
         workspaceId: workspaceIds.at(-1),
-        agentId: await createCallerAgent(daemonPort, paseoHome, workspaceIds.at(-1)),
+        agentId: await createCallerAgent(daemonPort, workspaceRoot, workspaceIds.at(-1)),
       };
-      client = await connectBrowserToolClient(daemonPort, paseoHome, callerAgentId);
+      client = await connectBrowserToolClient(daemonPort, mcpTokenDir, callerAgentId);
       const focusIsolation = await checkFocusIsolation(client, callerAgentId, typingAgent);
       writeJson(path.join(artifactDir, "result.json"), { focusIsolation });
       console.log("Desktop browser focus isolation regression passed.");
       return;
     }
     if (process.env.PASEO_DESKTOP_WORKSPACE_SWITCHER_ONLY === "1") {
-      const callerAgentId = await createCallerAgent(daemonPort, paseoHome);
-      client = await connectBrowserToolClient(daemonPort, paseoHome, callerAgentId);
+      const callerAgentId = await createCallerAgent(daemonPort, workspaceRoot);
+      client = await connectBrowserToolClient(daemonPort, mcpTokenDir, callerAgentId);
       const workspaceSwitcher = await runWorkspaceSwitcherDesktopRegression({
         page,
         call: (name, args) => callBrowserTool(client, name, args),
@@ -1823,12 +1839,12 @@ async function main() {
     const adaptiveTheme = await runAdaptiveThemeRegression(artifactDir);
     await runAppearanceFontSizeRegression(page);
 
-    const callerAgentId = await createCallerAgent(daemonPort, paseoHome);
+    const callerAgentId = await createCallerAgent(daemonPort, workspaceRoot);
     const typingAgent = {
       workspaceId: workspaceIds.at(-1),
-      agentId: await createCallerAgent(daemonPort, paseoHome, workspaceIds.at(-1)),
+      agentId: await createCallerAgent(daemonPort, workspaceRoot, workspaceIds.at(-1)),
     };
-    client = await connectBrowserToolClient(daemonPort, paseoHome, callerAgentId);
+    client = await connectBrowserToolClient(daemonPort, mcpTokenDir, callerAgentId);
     const report = await runRegression({
       page,
       client,
@@ -1859,7 +1875,7 @@ async function main() {
     const tabDrag = await checkTabDrag();
     const routingClient = await connectBrowserToolClient(
       daemonPort,
-      paseoHome,
+      mcpTokenDir,
       typingAgent.agentId,
     );
     try {

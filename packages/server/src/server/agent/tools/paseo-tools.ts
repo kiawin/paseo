@@ -110,6 +110,7 @@ import {
   waitForAgentRunStartWithTimeout,
 } from "../agent-prompt.js";
 import { respondToAgentPermission } from "../permission-response.js";
+import { isDaemonApprovalRequestId, requestDaemonApproval } from "../daemon-approvals.js";
 import {
   archiveAgentCommand,
   cancelAgentRunCommand,
@@ -153,6 +154,167 @@ import {
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { isPaseoToolEnabled } from "../paseo-tool-policy.js";
 import { createAgentCallerPolicy } from "../agent-caller-policy.js";
+
+import { isOpenAgentTabLabel, PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
+import { getAgentReachabilityRule } from "../peer-reachability.js";
+
+async function assertAgentScopedCannotChangeMode(
+  agentManager: AgentManager,
+  callerAgentId: string | undefined,
+  targetAgentId: string,
+  modeId: string | undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!callerAgentId || modeId === undefined) return;
+  const selfChange = callerAgentId === targetAgentId;
+  const allowed = await requestDaemonApproval({
+    agentManager,
+    agentId: callerAgentId,
+    kind: "mode",
+    title: selfChange
+      ? `Allow your session mode to change to ${modeId}?`
+      : `Allow agent ${targetAgentId}'s session mode to change to ${modeId}?`,
+    description: selfChange
+      ? "The user-set session mode is already in effect. Your agent requested this change."
+      : `Your agent requested a session mode change for agent ${targetAgentId}.`,
+    metadata: { targetAgentId, modeId },
+    signal,
+  });
+  if (!allowed) {
+    throw new Error(
+      selfChange
+        ? `The user declined your request to change your session mode to ${modeId}.`
+        : `The user declined your request to change agent ${targetAgentId}'s session mode to ${modeId}.`,
+    );
+  }
+}
+
+function assertAgentScopedCannotSetReservedLabels(
+  callerAgentId: string | undefined,
+  labels: Record<string, string> | undefined,
+): void {
+  if (!callerAgentId || !labels) return;
+  const reservedLabel = Object.keys(labels).find(
+    (label) => label === PARENT_AGENT_ID_LABEL || isOpenAgentTabLabel(label),
+  );
+  if (reservedLabel)
+    throw new Error(`Agent callers cannot set daemon-owned label: ${reservedLabel}`);
+}
+
+async function enforceAgentPromptReachability(params: {
+  agentManager: AgentManager;
+  callerAgentId: string;
+  callerAgent: ManagedAgent;
+  targetRecord: StoredAgentRecord;
+  enforce: boolean;
+  cwdReachability: boolean;
+  logger: Logger;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const rule = getAgentReachabilityRule(
+    params.callerAgent,
+    params.targetRecord,
+    params.cwdReachability,
+  );
+  if (rule === "cwd") {
+    params.logger.info(
+      {
+        callerAgentId: params.callerAgentId,
+        targetAgentId: params.targetRecord.id,
+        callerCwd: params.callerAgent.cwd,
+        targetCwd: params.targetRecord.cwd,
+      },
+      "Agent prompt target reachable only by cwd rule",
+    );
+  }
+  if (rule !== null) return;
+  const warning = {
+    callerAgentId: params.callerAgentId,
+    targetAgentId: params.targetRecord.id,
+    wouldHaveDenied: true,
+  };
+  if (params.enforce) {
+    const allowed = await requestDaemonApproval({
+      agentManager: params.agentManager,
+      agentId: params.callerAgentId,
+      kind: "other",
+      title: `Allow sending to unreachable agent ${params.targetRecord.id}?`,
+      description: `Agent ${params.targetRecord.id} is not your parent, child, sibling, or in your directory tree.`,
+      metadata: { targetAgentId: params.targetRecord.id, reason: "unreachable" },
+      signal: params.signal,
+    });
+    if (!allowed)
+      throw new Error(
+        `The user declined the send to agent ${params.targetRecord.id}; it is not reachable from here.`,
+      );
+    return;
+  }
+  params.logger.warn(warning, "Agent prompt target is unreachable; would have denied");
+}
+
+function getReachabilityCallerAgent(
+  agentManager: AgentManager,
+  callerAgentId: string | undefined,
+): ManagedAgent | null {
+  return callerAgentId ? agentManager.getAgent(callerAgentId) : null;
+}
+
+async function resolveSendAgentPromptTarget(params: {
+  agentManager: AgentManager;
+  agentId: string;
+  callerAgentId: string | undefined;
+  sessionMode: string | undefined;
+  activeTurnBehavior?: string;
+  agentStorage: AgentStorage;
+  resolveCallerAgent: () => ManagedAgent | null;
+  daemonConfigStore: Pick<DaemonConfigStore, "get"> | undefined;
+  logger: Logger;
+  signal?: AbortSignal;
+}): Promise<void> {
+  await assertAgentScopedCannotChangeMode(
+    params.agentManager,
+    params.callerAgentId,
+    params.agentId,
+    params.sessionMode,
+    params.signal,
+  );
+  if (params.callerAgentId === params.agentId) {
+    throw new Error("Cannot send a prompt to yourself; use your own turn instead");
+  }
+  const targetRecord = await params.agentStorage.get(params.agentId);
+  if (!targetRecord || targetRecord.internal)
+    throw new PaseoToolInputError(`Agent not found: ${params.agentId}`);
+  if (params.callerAgentId && targetRecord.archivedAt && params.activeTurnBehavior === undefined) {
+    throw new Error(`Agent ${params.agentId} is archived; unarchive it explicitly before sending`);
+  }
+  if (!params.callerAgentId) return;
+  const callerAgent = params.resolveCallerAgent();
+  const config = params.daemonConfigStore?.get().agents?.peerMessaging;
+  const enforce = config?.enforceReachability ?? false;
+  if (!callerAgent) {
+    const warning = {
+      callerAgentId: params.callerAgentId,
+      targetAgentId: targetRecord.id,
+      wouldHaveDenied: true,
+    };
+    if (enforce)
+      throw new Error(
+        `Agent prompt caller ${params.callerAgentId} could not be resolved; send refused because caller identity could not be established.`,
+      );
+    params.logger.warn(warning, "Agent prompt caller identity unresolved; would have denied");
+    return;
+  }
+  await enforceAgentPromptReachability({
+    agentManager: params.agentManager,
+    callerAgentId: params.callerAgentId,
+    callerAgent,
+    targetRecord,
+    enforce,
+    cwdReachability: config?.cwdReachability ?? true,
+    logger: params.logger,
+    signal: params.signal,
+  });
+}
 
 export interface PaseoToolHostDependencies {
   resolveTargetUsageReports?: (
@@ -2412,17 +2574,26 @@ function createToolCatalog(
         guidance: z.string().optional(),
       },
     },
-    async ({
-      agentId: requestedAgentId,
-      prompt,
-      sessionMode,
-      notifyOnFinish = Boolean(callerAgentId),
-      activeTurnBehavior,
-    }) => {
+    async (
+      { agentId: requestedAgentId, prompt, sessionMode, notifyOnFinish = Boolean(callerAgentId), activeTurnBehavior },
+      context,
+    ) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       if (callerAgentId && !agentManager.getAgent(agentId) && !(await agentStorage.get(agentId))) {
         throw new PaseoToolInputError(`Agent ${agentId} not found`);
       }
+      await resolveSendAgentPromptTarget({
+        agentManager,
+        agentId,
+        callerAgentId,
+        sessionMode,
+        activeTurnBehavior,
+        agentStorage,
+        resolveCallerAgent,
+        daemonConfigStore,
+        logger: childLogger,
+        signal: context.signal,
+      });
       if (sessionMode !== undefined) {
         await callerPolicy.assertSelfWithinCeiling({ agentId, modeId: sessionMode });
       }
@@ -2472,21 +2643,15 @@ function createToolCatalog(
       }
 
       if (callerAgentId) {
-        const receipt = await agentMessages()
-          .enqueue({
-            recipientId: agentId,
-            messageId,
-            text: prompt,
-            source: {
-              kind: "agent-message",
-              agentId: callerAgentId,
-              title: resolveCallerAgent()?.config.title ?? undefined,
-            },
-            sessionMode,
-            activeTurnBehavior: activeTurnBehavior ?? "steer",
-            onDispatch: confirmDispatch,
-          })
-          .catch((error) => {
+    async ({ agentId: requestedAgentId, name, labels, settings }, context) => {
+      const agentId = await resolveToolAgentId(requestedAgentId);
+      callerPolicy.assertMutableLabels(labels);
+      callerPolicy.assertSelfWithinCeiling({
+        agentId,
+        modeId: settings?.modeId,
+        featurePatch: settings?.features,
+      });
+      assertAgentScopedCannotSetReservedLabels(callerAgentId, labels);
             rejectNotification();
             throw error;
           }
@@ -2777,7 +2942,7 @@ function createToolCatalog(
         success: z.boolean(),
       },
     },
-    async ({ agentId: requestedAgentId, name, labels, settings }) => {
+    async ({ agentId: requestedAgentId, name, labels, settings }, context) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       callerPolicy.assertMutableLabels(labels);
       await callerPolicy.assertSelfWithinCeiling({
@@ -2785,7 +2950,15 @@ function createToolCatalog(
         modeId: settings?.modeId,
         featurePatch: settings?.features,
       });
+      assertAgentScopedCannotSetReservedLabels(callerAgentId, labels);
       if (settings?.modeId !== undefined) {
+        await assertAgentScopedCannotChangeMode(
+          agentManager,
+          callerAgentId,
+          agentId,
+          settings.modeId,
+          context.signal,
+        );
         await agentManager.setAgentMode(agentId, settings.modeId);
       }
       if (settings?.model !== undefined) {
@@ -3977,9 +4150,16 @@ function createToolCatalog(
         newMode: z.string(),
       },
     },
-    async ({ agentId: requestedAgentId, modeId }) => {
+    async ({ agentId: requestedAgentId, modeId }, context) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       await callerPolicy.assertSelfWithinCeiling({ agentId, modeId });
+      await assertAgentScopedCannotChangeMode(
+        agentManager,
+        callerAgentId,
+        agentId,
+        modeId,
+        context.signal,
+      );
       const result = await setAgentModeCommand({ agentManager }, { agentId, modeId });
       return {
         content: [],
@@ -4046,11 +4226,15 @@ function createToolCatalog(
     async ({ agentId: requestedAgentId, requestId, response }) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       await callerPolicy.assertDescendant({ agentId }, "respond to permissions for");
+      if (callerAgentId && isDaemonApprovalRequestId(requestId)) {
+        throw new PaseoToolInputError("Only the user can respond to a daemon approval request");
+      }
       await respondToAgentPermission({
         agentManager,
         agentId,
         requestId,
         response,
+        callerAgentId,
         logger: childLogger,
       });
       return {

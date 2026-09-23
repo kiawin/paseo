@@ -156,7 +156,7 @@ import {
   type ResolvedDaemonSettings,
   type CliConfigOverrides,
 } from "./config.js";
-import { isPaseoToolPolicyEnabled, resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
+import { resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
 import { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { DaemonConfigBrowserToolsPolicy } from "./browser-tools/policy.js";
 import { resolveProjectWorktreeLocation } from "./worktree/ownership.js";
@@ -434,6 +434,8 @@ export interface PaseoDaemonConfig {
     }>;
     instructions?: string;
   };
+  peerMessagingEnforceReachability?: boolean;
+  peerMessagingCwdReachability?: boolean;
   providerOverrides?: Record<string, ProviderOverride>;
   log?: PersistedConfig["log"];
   onLifecycleIntent?: (intent: DaemonLifecycleIntent) => void;
@@ -1864,10 +1866,12 @@ async function assemblePaseoDaemon({
       // Authenticate before inspecting endpoint enablement or voice state so
       // unauthenticated requests cannot probe daemon state or drop credentials
       // to become owner callers.
+      const queryCallerAgentId =
+        typeof req.query.callerAgentId === "string" ? req.query.callerAgentId : undefined;
       const caller = await resolveAgentMcpCaller({
         authorizationHeader: req.header("authorization"),
-        queryCallerAgentId: parseQueryCallerAgentId(req.query.callerAgentId),
-        resolveAgentToken: (token) => agentMcpTokens.resolve(token),
+        queryCallerAgentId,
+        resolveAgentToken: (token) => agentManager.getMcpAgentId(token),
         localCredential,
         passwordHash: passwordStore.getPasswordHash(),
         verifyPassword: (token) => passwordStore.verify(token),
@@ -1888,7 +1892,6 @@ async function assemblePaseoDaemon({
         res.status(401).json({ error: "Unauthorized" });
         return;
       }
-
       const callerAgentId = caller.kind === "agent" ? caller.agentId : caller.callerAgentId;
       const voiceActive = Boolean(callerAgentId && hasActiveVoiceTools(callerAgentId));
       const isActiveLoopbackVoiceRequest =
@@ -1897,17 +1900,9 @@ async function assemblePaseoDaemon({
         res.status(404).json({ error: "Agent MCP endpoint disabled" });
         return;
       }
-      if (config.mcpDebug) {
-        logger.debug(
-          {
-            method: req.method,
-            url: req.originalUrl,
-            sessionId: req.header("mcp-session-id"),
-            authorization: req.header("authorization") ? MCP_DEBUG_SECRET : undefined,
-            body: describeMcpDebugPayload(req.body),
-          },
-          "Agent MCP request",
-        );
+      if (req.method === "POST" && !req.is("application/json")) {
+        res.status(415).json({ error: "Unsupported media type" });
+        return;
       }
       try {
         // Stateless: GET (standalone SSE) and DELETE (session termination) have no
@@ -1924,11 +1919,9 @@ async function assemblePaseoDaemon({
           });
           return;
         }
-        const policy = callerAgentId ? agentManager.getPaseoToolPolicy(callerAgentId) : undefined;
-        const generalPaseoToolsEnabled =
-          mcpEnabled && agentManager.isPaseoToolsEnabled() && isPaseoToolPolicyEnabled(policy);
-        const voiceOnly = voiceActive && !generalPaseoToolsEnabled;
-        const { handler } = await createAgentMcpSession(callerAgentId, { voiceOnly });
+        const authenticatedAgentId =
+          caller.kind === "agent" ? caller.agentId : caller.callerAgentId;
+        const { handler } = await createAgentMcpSession(authenticatedAgentId);
         try {
           // express.json() already consumed the stream, so hand the parsed body over.
           await toNodeHandler(handler)(

@@ -4257,6 +4257,27 @@ export class DaemonClientCore {
   }
 
   /** Top-level keys replace; `null` removes the key. Resolves to the workspace's metadata afterwards. */
+  async setWorkspaceAgentTools(
+    workspaceId: string,
+    enabled: boolean,
+    requestId?: string,
+  ): Promise<{ agentToolsEnabled: boolean | null }> {
+    const payload = await this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.agentTools.set.request",
+        workspaceId,
+        enabled,
+      },
+      responseType: "workspace.agentTools.set.response",
+    });
+    if (!payload.accepted) {
+      throw new Error(payload.error ?? "setWorkspaceAgentTools rejected");
+    }
+    return { agentToolsEnabled: payload.agentToolsEnabled };
+  }
+
+
   async setWorkspaceMetadata(
     workspaceId: string,
     patch: Record<string, JsonValue>,

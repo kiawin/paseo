@@ -20,7 +20,7 @@ import type {
 } from "@getpaseo/plugin/server";
 import { randomUUID } from "node:crypto";
 import { basename, resolve } from "node:path";
-import { stat } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import {
   AGENT_LIFECYCLE_STATUSES,
   type AgentLifecycleStatus,
@@ -149,8 +149,8 @@ import {
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
 import { DefaultProviderExecutableNotFoundError } from "./provider-launch-config.js";
 import { AgentMcpTokenRegistry } from "./mcp-token-registry.js";
+import { denyDaemonApprovalsForAgent, isPendingDaemonApproval, resolveDaemonApproval } from "./daemon-approvals.js";
 import {
-  hasInternalPaseoMcpServer,
   PASEO_MCP_SERVER_NAME,
   stripInternalPaseoMcpServer,
   withRuntimePaseoMcpServer,
@@ -388,6 +388,7 @@ interface PreparedSessionConfig {
 interface NormalizeConfigOptions {
   resolveDefaultModel?: boolean;
   env?: Record<string, string>;
+  workspaceId?: string;
   /** Defaults to interactive. A history load reads persisted state and runs nothing. */
   purpose?: AgentResumePurpose;
 }
@@ -611,6 +612,7 @@ export interface AgentManagerOptions {
   resolvePaseoToolPolicy?: (provider: AgentProvider) => ProviderPaseoToolsPolicy | undefined;
   /** Resolve project-resource trust by opaque workspace ID. Missing/error is untrusted. */
   resolveWorkspaceProjectResourceApproval?: (workspaceId: string, cwd: string) => Promise<boolean>;
+  resolveWorkspaceAgentToolsEnabled?: (workspaceId: string) => Promise<boolean | undefined>;
   appendSystemPrompt?: string;
   agentStreamCoalesceWindowMs?: number;
   rescueTimeouts?: AgentManagerRescueTimeouts;
@@ -1368,6 +1370,7 @@ export class AgentManager {
   private paseoToolsEnabled = true;
   private paseoToolCatalogFactory: PaseoToolCatalogFactory | null = null;
   private hasActiveVoiceTools: (agentId: string) => boolean = () => false;
+  private resolveWorkspaceAgentToolsEnabled: AgentManagerOptions["resolveWorkspaceAgentToolsEnabled"];
   private readonly paseoToolPolicies = new Map<string, ProviderPaseoToolsPolicy | undefined>();
   private readonly resolvePaseoToolPolicy: (
     provider: AgentProvider,
@@ -1431,6 +1434,7 @@ export class AgentManager {
     this.paseoToolsEnabled = options.paseoToolsEnabled ?? true;
     this.paseoToolCatalogFactory = options.paseoToolCatalogFactory ?? null;
     this.hasActiveVoiceTools = options.hasActiveVoiceTools ?? (() => false);
+    this.resolveWorkspaceAgentToolsEnabled = options.resolveWorkspaceAgentToolsEnabled;
   }
 
   private createPaseoToolPolicyResolver(
@@ -1646,6 +1650,13 @@ export class AgentManager {
 
   getPaseoToolPolicy(agentId: string): ProviderPaseoToolsPolicy | undefined {
     return this.paseoToolPolicies.get(agentId);
+  }
+  getMcpAgentId(token: string): string | null {
+    return this.mcpTokenRegistry.resolve(token);
+  }
+
+  private revokeMcpTokenIfUnregistered(agentId: string): void {
+    if (!this.agents.has(agentId)) this.mcpTokenRegistry.revoke(agentId);
   }
 
   private syncAgentMcpTokenAfterLaunch(agentId: string, launchConfig: AgentSessionConfig): void {
@@ -2348,7 +2359,7 @@ export class AgentManager {
     const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
       config,
       resolvedAgentId,
-      { env: options?.env },
+      { env: options?.env, workspaceId: options.workspaceId },
     );
     this.requireEnabledProvider(storedConfig.provider);
     const client = await this.requireAvailableClient({
@@ -2377,25 +2388,29 @@ export class AgentManager {
     const providerLaunchConfig = this.resolveProviderLaunchConfig(launchConfig, launchContext);
     const createOptions = this.buildCreateSessionOptions(options);
     const launchedOptions = this.launchOptionsFor({ client, own: storedConfig.providerOptions });
-    const session = await client.createSession(providerLaunchConfig, launchContext, createOptions);
-    await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
-    const agent = await this.registerSession(session, storedConfig, resolvedAgentId, {
-      launchedOptions,
-      labels: options.labels,
-      metadata: options.metadata,
-      initialTitle: options.initialTitle,
-      workspaceId: options.workspaceId,
-      owner: options.owner,
-      background: options.background,
-      launchEnv: options.env ? { ...options.env } : undefined,
-    });
-    this.syncAgentMcpTokenAfterLaunch(resolvedAgentId, providerLaunchConfig);
-    if (!agent.internal) {
-      this.pluginLifecycle?.emit("agent.create.after", {
-        agent: describeHookAgent({ ...agent, title: agent.config.title }),
+    try {
+      const session = await client.createSession(providerLaunchConfig, launchContext, createOptions);
+      await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
+      const agent = await this.registerSession(session, storedConfig, resolvedAgentId, {
+        launchedOptions,
+        labels: options.labels,
+        metadata: options.metadata,
+        initialTitle: options.initialTitle,
+        workspaceId: options.workspaceId,
+        owner: options.owner,
+        background: options.background,
+        launchEnv: options.env ? { ...options.env } : undefined,
       });
+      this.syncAgentMcpTokenAfterLaunch(resolvedAgentId, providerLaunchConfig);
+      if (!agent.internal) {
+        this.pluginLifecycle?.emit("agent.create.after", {
+          agent: describeHookAgent({ ...agent, title: agent.config.title }),
+        });
+      }
+      return agent;
+    } finally {
+      this.revokeMcpTokenIfUnregistered(resolvedAgentId);
     }
-    return agent;
   }
 
   private buildCreateSessionOptions(options?: {
@@ -2475,7 +2490,7 @@ export class AgentManager {
     const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
       mergedConfig,
       resolvedAgentId,
-      { purpose, env: launchEnv },
+      { purpose, env: launchEnv, workspaceId },
     );
     const client = this.requireClient(handle.provider);
     const available = await client.isAvailable();
@@ -2505,39 +2520,40 @@ export class AgentManager {
     );
     const providerLaunchConfig = this.resolveProviderLaunchConfig(launchConfig, launchContext);
     const launchedOptions = this.launchOptionsFor({ client, own: storedConfig.providerOptions });
-    const session = await client.resumeSession(
-      handle,
-      providerLaunchConfig,
-      launchContext,
-      currentResumeOptions,
-    );
-    if (purpose === "history") this.historySessions.add(session);
-    await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
-    const registered = await this.registerSession(session, storedConfig, resolvedAgentId, {
-      launchedOptions,
-      ...options,
-      // The caller read its metadata and attention before this turn in the lane; a setMetadata
-      // or attention clear queued ahead of it has saved a newer record, the one the open hooks saw.
-      ...(record
-        ? {
-            metadata: record.metadata,
-            attention: extractAttention(record),
-            // Shown until the reopened session reports its own.
-            sessionMetrics: record.sessionMetrics,
-            storedRuntimeInfo: record.runtimeInfo,
-          }
-        : {}),
-      workspaceId,
-      launchEnv,
-      persistence:
-        purpose === "interactive" && session.persistenceUpdatedOnResume
-          ? (session.describePersistence() ?? handle)
-          : handle,
-      restoring: true,
-      importMissingHistory: true,
-    });
-    this.syncAgentMcpTokenAfterLaunch(resolvedAgentId, providerLaunchConfig);
-    return await this.settleStoredRewind(registered);
+    try {
+      const session = await client.resumeSession(
+        handle,
+        providerLaunchConfig,
+        launchContext,
+        currentResumeOptions,
+      );
+      if (purpose === "history") this.historySessions.add(session);
+      await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
+      const registered = await this.registerSession(session, storedConfig, resolvedAgentId, {
+        launchedOptions,
+        ...options,
+        ...(record
+          ? {
+              metadata: record.metadata,
+              attention: extractAttention(record),
+              sessionMetrics: record.sessionMetrics,
+              storedRuntimeInfo: record.runtimeInfo,
+            }
+          : {}),
+        workspaceId,
+        launchEnv,
+        persistence:
+          purpose === "interactive" && session.persistenceUpdatedOnResume
+            ? (session.describePersistence() ?? handle)
+            : handle,
+        restoring: true,
+        importMissingHistory: true,
+      });
+      this.syncAgentMcpTokenAfterLaunch(resolvedAgentId, providerLaunchConfig);
+      return await this.settleStoredRewind(registered);
+    } finally {
+      this.revokeMcpTokenIfUnregistered(resolvedAgentId);
+    }
   }
 
   importProviderSession(input: {
@@ -2564,49 +2580,42 @@ export class AgentManager {
     resolvedAgentId: string,
   ): Promise<ManagedAgent> {
     this.assertAcceptingAgentRegistrations();
-    this.requireEnabledProvider(input.provider);
-
-    const client = await this.requireAvailableClient({ provider: input.provider });
-    if (!client.importSession) {
-      throw new Error(`Provider '${input.provider}' does not support importing sessions`);
-    }
-
-    const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
-      {
-        provider: input.provider,
-        cwd: input.cwd,
-      },
-      resolvedAgentId,
-      { resolveDefaultModel: false },
-    );
-    this.paseoToolPolicies.set(resolvedAgentId, paseoToolPolicy);
-    const launchContext = await this.buildLaunchContext(
-      resolvedAgentId,
-      client,
-      storedConfig.cwd,
-      paseoToolPolicy,
-      undefined,
-      {
-        reason: "import",
-        purpose: "interactive",
-        workspaceId: input.workspaceId,
-        labels: input.labels ?? {},
-        providerOptions: storedConfig.providerOptions,
-        approveProjectResources: true,
-      },
-    );
-    const providerLaunchConfig = this.resolveProviderLaunchConfig(launchConfig, launchContext);
-    const launchedOptions = this.launchOptionsFor({ client, own: storedConfig.providerOptions });
-    const imported = await client.importSession(
-      {
-        providerHandleId: input.providerHandleId,
-        cwd: input.cwd,
-      },
-      { config: providerLaunchConfig, storedConfig, launchContext },
-    );
-    await this.requireExternalMcpSupport(imported.session, providerLaunchConfig, launchContext);
+    let imported: Awaited<ReturnType<NonNullable<AgentClient["importSession"]>>> | undefined;
     let handedToRegistration = false;
     try {
+      this.requireEnabledProvider(input.provider);
+      const client = await this.requireAvailableClient({ provider: input.provider });
+      if (!client.importSession) {
+        throw new Error(`Provider '${input.provider}' does not support importing sessions`);
+      }
+      const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
+        { provider: input.provider, cwd: input.cwd },
+        resolvedAgentId,
+        { resolveDefaultModel: false, workspaceId: input.workspaceId },
+      );
+      this.paseoToolPolicies.set(resolvedAgentId, paseoToolPolicy);
+      const launchContext = await this.buildLaunchContext(
+        resolvedAgentId,
+        client,
+        storedConfig.cwd,
+        paseoToolPolicy,
+        undefined,
+        {
+          reason: "import",
+          purpose: "interactive",
+          workspaceId: input.workspaceId,
+          labels: input.labels ?? {},
+          providerOptions: storedConfig.providerOptions,
+          approveProjectResources: true,
+        },
+      );
+      const providerLaunchConfig = this.resolveProviderLaunchConfig(launchConfig, launchContext);
+      const launchedOptions = this.launchOptionsFor({ client, own: storedConfig.providerOptions });
+      imported = await client.importSession(
+        { providerHandleId: input.providerHandleId, cwd: input.cwd },
+        { config: providerLaunchConfig, storedConfig, launchContext },
+      );
+      await this.requireExternalMcpSupport(imported.session, providerLaunchConfig, launchContext);
       const runtimeInfo = await imported.session.getRuntimeInfo();
       const importedConfig = await this.normalizeConfig(
         stripInternalPaseoMcpServer({
@@ -2617,8 +2626,6 @@ export class AgentManager {
       );
       const importedEntries = projectImportedTimelineEntries(input.provider, imported.timeline);
       const initialTitle = resolveImportedAgentTitle(importedConfig, importedEntries);
-
-      handedToRegistration = true;
       const agent = await this.registerSession(imported.session, importedConfig, resolvedAgentId, {
         launchedOptions,
         labels: input.labels,
@@ -2629,6 +2636,7 @@ export class AgentManager {
         initialTitle,
         publishWhenReady: true,
       });
+      handedToRegistration = true;
       this.syncAgentMcpTokenAfterLaunch(resolvedAgentId, providerLaunchConfig);
       for (const event of imported.providerSubagentEvents ?? []) {
         const update = await this.providerSubagents.apply(agent.id, event.provider, event.event);
@@ -2636,9 +2644,8 @@ export class AgentManager {
       }
       return agent;
     } finally {
-      if (!handedToRegistration) {
-        await this.closeUnregisteredSession(imported.session);
-      }
+      if (imported && !handedToRegistration) await this.closeUnregisteredSession(imported.session);
+      this.revokeMcpTokenIfUnregistered(resolvedAgentId);
     }
   }
 
@@ -3297,7 +3304,7 @@ export class AgentManager {
     const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
       refreshConfig,
       agentId,
-      { env: existing.launchEnv },
+      { env: existing.launchEnv, workspaceId: existing.workspaceId },
     );
     const hadPreviousPaseoToolPolicy = this.paseoToolPolicies.has(agentId);
     const previousPaseoToolPolicy = this.paseoToolPolicies.get(agentId);
@@ -3336,7 +3343,10 @@ export class AgentManager {
       await this.drainSessionEvents(agentId);
       await this.cancelRunningProviderSubagents(agentId);
       this.clearProviderBackgroundWork(agentId);
-      closedExisting = await this.prepareAgentForClosure(existing, "agent reloaded");
+      // The new launch config already carries this agent's token; revoking it here would 401 the new process.
+      closedExisting = await this.prepareAgentForClosure(existing, "agent reloaded", {
+        keepMcpToken: true,
+      });
       await this.persistSnapshot(closedExisting);
       this.assertAcceptingAgentRegistrations();
 
@@ -3376,6 +3386,7 @@ export class AgentManager {
         : registered.then((agent) => ({ agent, rewind: "none" as const }));
     } catch (error) {
       if (closedExisting) {
+        this.revokeMcpTokenIfUnregistered(agentId);
         this.emitClosedAgent(closedExisting, { persist: false });
       } else if (this.agents.get(agentId) === existing) {
         existing.lifecycle = "error";
@@ -3653,6 +3664,7 @@ export class AgentManager {
     options?: { emitState?: boolean },
   ): Promise<ManagedAgentClosed | null> {
     const agent = this.requireAgent(agentId);
+    denyDaemonApprovalsForAgent(this, agentId, "Agent closed");
     this.logger.trace(
       {
         agentId,
@@ -5879,8 +5891,16 @@ export class AgentManager {
     agentId: string,
     requestId: string,
     response: AgentPermissionResponse,
+    callerAgentId?: string,
   ): Promise<AgentPermissionResult | void> {
     const agent = this.requireAgent(agentId);
+    if (isPendingDaemonApproval(this, agentId, requestId)) {
+      if (callerAgentId) throw new Error("Only the user can respond to a daemon approval request");
+      if (!resolveDaemonApproval(this, agentId, requestId, response)) {
+        throw new Error("Daemon approval request is no longer pending");
+      }
+      return;
+    }
     if (agent.inFlightPermissionResponses.has(requestId)) {
       throw new Error("A response to this permission request is already being submitted");
     }
@@ -6007,6 +6027,7 @@ export class AgentManager {
     stopEntry?: ActiveStopCancellation;
   }): Promise<AgentRunCancellationResult> {
     const agent = this.requireSessionAgent(agentId);
+    denyDaemonApprovalsForAgent(this, agentId, "Interrupted");
     const run =
       this.runs.getRun(agentId) ??
       (agent.lifecycle === "running" ? this.runs.trackAutonomousRun(agentId, null) : null);
@@ -6221,6 +6242,34 @@ export class AgentManager {
   getPendingPermissions(agentId: string): AgentPermissionRequest[] {
     const agent = this.requireSessionAgent(agentId);
     return Array.from(agent.pendingPermissions.values());
+  }
+
+  publishDaemonApprovalRequested(agentId: string, request: AgentPermissionRequest): void {
+    const agent = this.requireSessionAgent(agentId);
+    agent.pendingPermissions.set(request.id, request);
+    this.dispatchStream(agentId, {
+      type: "permission_requested",
+      provider: agent.provider,
+      request,
+    });
+    this.emitState(agent);
+  }
+
+  publishDaemonApprovalResolved(
+    agentId: string,
+    requestId: string,
+    response: AgentPermissionResponse,
+  ): void {
+    const agent = this.agents.get(agentId);
+    if (!agent) return;
+    agent.pendingPermissions.delete(requestId);
+    this.dispatchStream(agentId, {
+      type: "permission_resolved",
+      provider: agent.provider,
+      requestId,
+      resolution: response,
+    });
+    this.emitState(agent);
   }
 
   private peekPendingPermission(agent: ManagedAgent): AgentPermissionRequest | null {
@@ -6859,7 +6908,15 @@ export class AgentManager {
       this.assertAgentRegistrationActive(managed);
       return { ...managed };
     } catch (error) {
-      if (!registered) {
+      this.revokeMcpToken(agentId);
+      if (registered) {
+        await this.closeAgentRuntime(agentId).catch((cleanupError) => {
+          this.logger.warn(
+            { err: cleanupError, agentId },
+            "Failed to clean up a failed registration",
+          );
+        });
+      } else {
         await this.closeUnregisteredSession(session);
       }
       throw error;
@@ -6935,6 +6992,30 @@ export class AgentManager {
     const owners = [...new Set(Object.values(context.mcpServerOwners ?? {}))];
     const source = owners.length ? ` (plugin ${owners.join(", ")})` : "";
     return new Error(`Provider '${config.provider}' does not support MCP servers${source}`);
+  }
+
+  private captureExternalArtifact(
+    agentId: string,
+    item: AgentTimelineItem,
+    provider: AgentProvider,
+  ): void {
+    if (
+      item.type !== "tool_call" ||
+      item.status !== "completed" ||
+      item.detail?.type !== "artifact"
+    )
+      return;
+    const agent = this.agents.get(agentId);
+    if (!agent?.workspaceId) return;
+    this.onExternalArtifactPublished?.({
+      agentId,
+      workspaceId: agent.workspaceId,
+      provider,
+      callId: item.callId,
+      url: item.detail.url,
+      title: item.detail.title ?? null,
+      filePath: item.detail.filePath ?? null,
+    });
   }
 
   private assertVoiceSpeakSupportIfRequired(
@@ -7133,11 +7214,13 @@ export class AgentManager {
   private async prepareAgentForClosure(
     agent: LiveManagedAgent,
     cancelReason: string,
+    options?: { keepMcpToken?: boolean },
   ): Promise<ManagedAgentClosed> {
     this.agentStreamCoalescer.flushAndDiscard(agent.id);
     // The flushed output belongs before the closed state.
     await this.timeline.settled({ agentId: agent.id });
     this.agents.delete(agent.id);
+    if (!options?.keepMcpToken) this.revokeMcpToken(agent.id);
     this.previousStatuses.delete(agent.id);
     if (agent.unsubscribeSession) {
       agent.unsubscribeSession();
@@ -8802,7 +8885,11 @@ export class AgentManager {
       resolveDefaultModel: options.resolveDefaultModel,
     });
     const voiceActive = this.hasActiveVoiceTools(agentId);
-    const paseoToolPolicy = this.paseoToolsEnabled
+    const workspaceToolsEnabled = options.workspaceId
+      ? await this.resolveWorkspaceAgentToolsEnabled?.(options.workspaceId)
+      : undefined;
+    const paseoToolsEnabled = this.paseoToolsEnabled && workspaceToolsEnabled !== false;
+    const paseoToolPolicy = paseoToolsEnabled
       ? this.resolvePaseoToolPolicy(storedConfig.provider)
       : { enabled: false };
     const generalEnabled = this.isGeneralPaseoToolsEnabled(paseoToolPolicy);
@@ -8811,12 +8898,18 @@ export class AgentManager {
       (generalEnabled || voiceActive) &&
       !storedConfig.mcpServers?.[PASEO_MCP_SERVER_NAME];
     const mcpAuthToken = shouldInjectMcp ? this.mcpTokenRegistry.issue(agentId) : null;
+    const testTokenDir = process.env.PASEO_TEST_MCP_TOKEN_DIR;
+    if (mcpAuthToken && testTokenDir) {
+      await mkdir(testTokenDir, { recursive: true });
+      await writeFile(resolve(testTokenDir, `${agentId}.token`), mcpAuthToken, { mode: 0o600 });
+    }
     const launchConfig = this.applyDaemonAppendSystemPrompt(
       withRuntimePaseoMcpServer({
         config: storedConfig,
         mcpBaseUrl: shouldInjectMcp ? this.mcpBaseUrl : null,
         mcpAuthToken,
       }),
+      options.purpose,
     );
     return { storedConfig, launchConfig, paseoToolPolicy };
   }

@@ -138,6 +138,7 @@ export interface SeedDaemonClient {
     model?: string;
     thinkingOptionId?: string;
     featureValues?: Record<string, unknown>;
+    providerOptions?: Record<string, unknown>;
     initialPrompt?: string;
     labels?: Record<string, string>;
     background?: boolean;
