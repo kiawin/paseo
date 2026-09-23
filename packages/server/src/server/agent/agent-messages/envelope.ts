@@ -107,7 +107,7 @@ function markerAttributes(message: AgentMessage): Array<[string, string]> {
     ["kind", source?.kind ?? "user-message"],
     ["message-id", message.id],
   ];
-  if (source?.kind === "agent-message" || source?.kind === "agent-notification") {
+  if (source && source.kind !== "change-request-update" && source.kind !== "schedule") {
     attributes.push(["source-agent-id", source.agentId]);
     if (source.serverId) attributes.push(["source-server-id", source.serverId]);
     if (source.title) attributes.push(["source-agent-title", source.title]);
@@ -275,10 +275,94 @@ export function envelopeMessage(
 
 /** The same projection owns provider echoes, acceptance, import, and replay. */
 export function projectAgentMessages(item: AgentTimelineItem): AgentTimelineItem[] {
-  if (item.type !== "user_message") return [item];
-  const messages = parseAgentMessages(item.text);
-  if (!messages) return [item];
-  return messages.map((message) => projectAgentMessage(item, message));
+  if (item.type === "user_message") {
+    const messages = parseAgentMessages(item.text);
+    if (messages) {
+      return messages.flatMap((message) => {
+        const projected = projectAgentMessage({ ...item, text: formatAgentMessage(message) });
+        return projected ? [projected] : [];
+      });
+    }
+  }
+  const projected = projectAgentMessage(item);
+  return projected ? [projected] : [];
+}
+
+function projectAgentMessage(item: AgentTimelineItem): AgentTimelineItem | null {
+  if (item.type !== "user_message") return item;
+  const message = parseAgentMessage(item.text);
+  if (!message) {
+    if (!isSystemInjectedEnvelope(item.text)) return item;
+    // Schedule bodies include the run ID, keeping identity stable across replay.
+    const text = item.text.slice("<paseo-system>\n".length, -"\n</paseo-system>".length);
+    return {
+      type: "tool_call",
+      callId: `paseo-system:${createHash("sha256").update(item.text).digest("hex")}`,
+      name: "heartbeat",
+      status: "completed",
+      error: null,
+      detail: { type: "plain_text", text, icon: "sparkles" },
+    };
+  }
+  const { source } = message;
+  if (!source) {
+    return { ...item, text: message.text, clientMessageId: message.id };
+  }
+  if (source.kind === "schedule") {
+    return {
+      type: "tool_call",
+      callId: `paseo-system:${message.id}`,
+      name: "heartbeat",
+      status: "completed",
+      error: null,
+      detail: { type: "plain_text", text: message.text, icon: "sparkles" },
+    };
+  }
+  if (source.kind === "change-request-update") {
+    return {
+      type: "tool_call",
+      callId: `paseo-change-request:${message.id}`,
+      name: "change_request_update",
+      status: "completed",
+      error: null,
+      detail: { type: "plain_text", label: source.url, text: message.text },
+    };
+  }
+  if (source.kind === "agent-notification") {
+    return {
+      type: "tool_call",
+      callId: `paseo-agent-message:${message.id}`,
+      name: NOTIFICATION_TOOL_NAMES[source.event],
+      status: "completed",
+      error: null,
+      detail: {
+        type: "plain_text",
+        label: source.title ?? source.agentId,
+        text: message.text,
+        icon: "bot",
+      },
+    };
+  }
+  return {
+    type: "tool_call",
+    callId: `paseo-agent-message:${message.id}`,
+    agentMessage: {
+      event: "message",
+      sender: {
+        id: source.agentId,
+        ...(source.serverId ? { serverId: source.serverId } : {}),
+        ...(source.title ? { title: source.title } : {}),
+      },
+      text: message.text,
+    },
+    // COMPAT(agentMessageToolEnvelope): added in v0.11.1; remove after 2027-04-08
+    // once clients can accept a dedicated timeline variant. Older clients still
+    // parse this existing shape and can expand the delivered body.
+    name: "agent_message",
+    status: "completed",
+    error: null,
+    detail: { type: "plain_text", text: message.text, icon: "bot" },
+  };
 }
 
 const AGENT_MESSAGE_CALL = "paseo-agent-message:";
@@ -303,9 +387,7 @@ function projectAgentMessage(
   message: AgentMessage,
 ): AgentTimelineItem {
   const { source } = message;
-  if (!source) {
-    return { ...item, text: message.text, clientMessageId: message.id };
-  }
+  if (!source) return { ...item, text: message.text, clientMessageId: message.id };
   switch (source.kind) {
     case "schedule":
       return {

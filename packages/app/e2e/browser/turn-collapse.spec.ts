@@ -15,6 +15,7 @@ import { approveClientPluginsInUi } from "../support/helpers/plugin-execution-ap
 import { withDirectoryPlugin } from "../support/helpers/plugin-timeline";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
+import { readAgentMcpToken } from "../support/helpers/subagents";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -305,7 +306,12 @@ async function callPaseoToolAs(
   const mcp = new Client({ name: "turn-collapse-e2e", version: "1" });
   await mcp.connect(
     new StreamableHTTPClientTransport(
-      new URL(`http://127.0.0.1:${getE2EDaemonPort()}/mcp/agents?callerAgentId=${callerAgentId}`),
+      new URL(`http://127.0.0.1:${getE2EDaemonPort()}/mcp/agents`),
+      {
+        requestInit: {
+          headers: { Authorization: `Bearer ${await readAgentMcpToken(callerAgentId)}` },
+        },
+      },
     ),
   );
   try {

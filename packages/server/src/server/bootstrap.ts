@@ -157,7 +157,7 @@ import {
   type ResolvedDaemonSettings,
   type CliConfigOverrides,
 } from "./config.js";
-import { isPaseoToolPolicyEnabled, resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
+import { resolvePaseoToolPolicy } from "./agent/paseo-tool-policy.js";
 import { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { DaemonConfigBrowserToolsPolicy } from "./browser-tools/policy.js";
 import { resolveProjectWorktreeLocation } from "./worktree/ownership.js";
@@ -215,7 +215,8 @@ import { withTimeout } from "../utils/promise-timeout.js";
 import { isHostnameAllowed, type HostnamesConfig } from "./hostnames.js";
 import {
   createRequireBearerMiddleware,
-  isAgentMcpRequestAuthorized,
+  isLoopbackAddress,
+  resolveAgentMcpCaller,
   type DaemonAuthConfig,
 } from "./auth.js";
 import { DaemonPasswordStore } from "./auth/daemon-password-store.js";
@@ -434,6 +435,8 @@ export interface PaseoDaemonConfig {
     }>;
     instructions?: string;
   };
+  peerMessagingEnforceReachability?: boolean;
+  peerMessagingCwdReachability?: boolean;
   providerOverrides?: Record<string, ProviderOverride>;
   log?: PersistedConfig["log"];
   onLifecycleIntent?: (intent: DaemonLifecycleIntent) => void;
@@ -1857,19 +1860,8 @@ async function assemblePaseoDaemon({
         res.status(404).json({ error: "Agent MCP endpoint disabled" });
         return;
       }
-      // This route is exempt from the global daemon-password middleware, so it
-      // authenticates here using the injected capability token (or a valid
-      // daemon password). Without this, a password-protected daemon would be
-      // wide open on its agent control plane.
-      if (
-        !(await isAgentMcpRequestAuthorized({
-          password: passwordStore.getPasswordHash(),
-          verifyPassword: (token) => passwordStore.verify(token),
-          capabilityToken: agentMcpAuthToken,
-          authorizationHeader: req.header("authorization"),
-        }))
-      ) {
-        res.status(401).json({ error: "Unauthorized" });
+      if (req.method === "POST" && !req.is("application/json")) {
+        res.status(415).json({ error: "Unsupported media type" });
         return;
       }
       if (config.mcpDebug) {
@@ -1883,6 +1875,23 @@ async function assemblePaseoDaemon({
           },
           "Agent MCP request",
         );
+      }
+      // This route is exempt from the global daemon-password middleware. Agent
+      // clients use their injected capability; user clients use the daemon
+      // password or the configured loopback trust boundary when no password is
+      // set. Without this check, a password-protected daemon would be wide open
+      // on its agent control plane.
+      const caller = await resolveAgentMcpCaller({
+        password: passwordStore.getPasswordHash(),
+        verifyPassword: (token) => passwordStore.verify(token),
+        authorizationHeader: req.header("authorization"),
+        daemonCapabilityToken: agentMcpAuthToken,
+        resolveAgentId: (token) => agentManager.getMcpAgentId(token),
+        allowAnonymousLoopback: isLoopbackAddress(req.ip),
+      });
+      if (caller.kind === "reject") {
+        res.status(401).json({ error: "Unauthorized" });
+        return;
       }
       try {
         // Stateless: GET (standalone SSE) and DELETE (session termination) have no
@@ -1899,11 +1908,8 @@ async function assemblePaseoDaemon({
           });
           return;
         }
-        const policy = callerAgentId ? agentManager.getPaseoToolPolicy(callerAgentId) : undefined;
-        const generalPaseoToolsEnabled =
-          mcpEnabled && agentManager.isPaseoToolsEnabled() && isPaseoToolPolicyEnabled(policy);
-        const voiceOnly = voiceActive && !generalPaseoToolsEnabled;
-        const { handler } = await createAgentMcpSession(callerAgentId, { voiceOnly });
+        const authenticatedAgentId = caller.kind === "agent" ? caller.agentId : undefined;
+        const { handler } = await createAgentMcpSession(authenticatedAgentId);
         try {
           // express.json() already consumed the stream, so hand the parsed body over.
           await toNodeHandler(handler)(
@@ -2123,11 +2129,7 @@ async function assemblePaseoDaemon({
               workspaceArchiveOperations,
               config.pushNotifications,
               tunnelManager,
-<<<<<<< HEAD
-              agentMessageQueueStore,
-=======
               artifactStore,
->>>>>>> e1c8e5f98 (feat(artifacts): let an agent publish a document a person can read (#16))
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();

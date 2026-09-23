@@ -10,6 +10,7 @@ import type { ScheduleService } from "../schedule/service.js";
 import { createProviderSnapshotManagerStub } from "../test-utils/session-stubs.js";
 import { createAgentCallerPolicy } from "./agent-caller-policy.js";
 import { AgentManager } from "./agent-manager.js";
+import { resolveDaemonApproval } from "./daemon-approvals.js";
 import type {
   AgentCapabilityFlags,
   AgentClient,
@@ -305,6 +306,21 @@ async function createHarness(options: { openCodeDefaults?: ProviderOptions } = {
   };
 }
 
+async function allowDaemonApproval(agentManager: AgentManager, agentId: string) {
+  await vi.waitFor(() =>
+    expect(
+      agentManager
+        .getPendingPermissions(agentId)
+        .some((request) => request.name === "daemon_approval"),
+    ).toBe(true),
+  );
+  const request = agentManager
+    .getPendingPermissions(agentId)
+    .find((permission) => permission.name === "daemon_approval");
+  if (!request) throw new Error("Expected daemon approval request");
+  resolveDaemonApproval(agentManager, agentId, request.id, { behavior: "allow" });
+}
+
 describe("agent MCP caller authorization policy", () => {
   it("enforces mode and unattended-option ceilings across set_agent_mode, update_agent, create_agent, and send_agent_prompt", async () => {
     const h = await createHarness();
@@ -393,9 +409,14 @@ describe("agent MCP caller authorization policy", () => {
     }
 
     // Downgrading and staying at the exact same mode (including unclassified) remain allowed
-    await expect(
-      defaultCatalog.executeTool("set_agent_mode", { agentId: defaultCaller.id, modeId: "plan" }),
-    ).resolves.toMatchObject({ structuredContent: { success: true, newMode: "plan" } });
+    const modeChange = defaultCatalog.executeTool("set_agent_mode", {
+      agentId: defaultCaller.id,
+      modeId: "plan",
+    });
+    await allowDaemonApproval(h.agentManager, defaultCaller.id);
+    await expect(modeChange).resolves.toMatchObject({
+      structuredContent: { success: true, newMode: "plan" },
+    });
     await expect(
       codexCatalog.executeTool("create_agent", {
         provider: "codex/gpt-5.4",
@@ -872,9 +893,14 @@ describe("agent MCP caller authorization policy", () => {
     const childId = (created.structuredContent as { agentId: string }).agentId;
     expect(h.agentManager.getAgent(childId)?.currentModeId).toBe("bypassPermissions");
 
-    await expect(
-      codexCatalog.executeTool("set_agent_mode", { agentId: childId, modeId: "default" }),
-    ).resolves.toMatchObject({ structuredContent: { success: true, newMode: "default" } });
+    const modeChange = codexCatalog.executeTool("set_agent_mode", {
+      agentId: childId,
+      modeId: "default",
+    });
+    await allowDaemonApproval(h.agentManager, codexParent.id);
+    await expect(modeChange).resolves.toMatchObject({
+      structuredContent: { success: true, newMode: "default" },
+    });
     await expect(
       h.catalogFor(openCodeParent.id).executeTool("create_agent", {
         provider: "claude/sonnet",
