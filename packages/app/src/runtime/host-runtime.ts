@@ -89,6 +89,7 @@ import { DirectorySync, type RefreshAgentDirectoryResult } from "@/runtime/direc
 import { ReplicaCache } from "@/runtime/replica-cache";
 import type { ReplicaRowStore } from "@/runtime/replica-cache/row-store";
 import { createReplicaRowStore } from "@/runtime/replica-cache/row-store-factory";
+import { createNoteMetadataOwner, type NoteMetadataOwner } from "@/notes/replica";
 import {
   createTimelineReplica,
   createViewedTimelineOwner,
@@ -157,6 +158,11 @@ export interface HostRuntimeSnapshot {
   probeByConnectionId: Map<string, ConnectionProbeState>;
   clientGeneration: number;
   connectionEpoch: number;
+}
+
+function noteFeatureAvailability(client: DaemonClient | null): boolean | null {
+  const serverInfo = client?.getLastServerInfoMessage();
+  return serverInfo ? serverInfo.features?.notes === true : null;
 }
 
 type HostRuntimeSnapshotPatch = Partial<Omit<HostRuntimeSnapshot, "serverId" | "clientGeneration">>;
@@ -1919,6 +1925,7 @@ export class HostRuntimeStore {
   private directorySyncByServer = new Map<string, DirectorySync>();
   private nextCancellationRequestId = 0;
   private timelineReplicaByServer = new Map<string, TimelineReplica>();
+  private noteMetadataOwnerByServer = new Map<string, NoteMetadataOwner>();
   private configuredOverrideBootstrapInFlight: Promise<void> | null = null;
   private bootPromise: Promise<void> | null = null;
   private registryLoad: Promise<void> | null = null;
@@ -2200,7 +2207,13 @@ export class HostRuntimeStore {
     this.directorySyncByServer.get(oldServerId)?.dispose();
     this.directorySyncByServer.delete(oldServerId);
     this.timelineReplicaByServer.delete(oldServerId);
+    this.noteMetadataOwnerByServer.get(oldServerId)?.dispose();
+    this.noteMetadataOwnerByServer.delete(oldServerId);
     const directory = this.startDirectory(newServerId, controller);
+    this.noteMetadataOwnerByServer.set(
+      newServerId,
+      createNoteMetadataOwner({ serverId: newServerId, storage: this.replicaCache }),
+    );
     controller.adoptReconciledServerId(newServerId);
     const snapshot = controller.getSnapshot();
     this.clearHostReplica(oldServerId);
@@ -2208,6 +2221,15 @@ export class HostRuntimeStore {
     directory.connectionChanged({
       client: snapshot.client,
       status: snapshot.connectionStatus === "online" ? "online" : "offline",
+      source: {
+        clientGeneration: snapshot.clientGeneration,
+        connectionEpoch: snapshot.connectionEpoch,
+      },
+    });
+    this.noteMetadataOwnerByServer.get(newServerId)?.connectionChanged({
+      client: snapshot.client,
+      status: snapshot.connectionStatus === "online" ? "online" : "offline",
+      supported: noteFeatureAvailability(snapshot.client),
       source: {
         clientGeneration: snapshot.clientGeneration,
         connectionEpoch: snapshot.connectionEpoch,
@@ -2693,6 +2715,8 @@ export class HostRuntimeStore {
       this.directorySyncByServer.get(serverId)?.dispose();
       this.directorySyncByServer.delete(serverId);
       this.timelineReplicaByServer.delete(serverId);
+      this.noteMetadataOwnerByServer.get(serverId)?.dispose();
+      this.noteMetadataOwnerByServer.delete(serverId);
       this.clearHostReplica(serverId);
       void controller.stop();
       this.emit(serverId);
@@ -2719,6 +2743,10 @@ export class HostRuntimeStore {
       this.controllers.set(host.serverId, controller);
       useSessionStore.getState().initializeSession(host.serverId, null);
       this.startDirectory(host.serverId, controller);
+      this.noteMetadataOwnerByServer.set(
+        host.serverId,
+        createNoteMetadataOwner({ serverId: host.serverId, storage: this.replicaCache }),
+      );
       const initialSnapshot = controller.getSnapshot();
       this.lastConnectionStatusByServer.set(host.serverId, initialSnapshot.connectionStatus);
       if (initialSnapshot.connectionStatus === "online") {
@@ -2832,6 +2860,15 @@ export class HostRuntimeStore {
     directory?.connectionChanged({
       client: snapshot.client,
       status: snapshot.connectionStatus === "online" ? "online" : "offline",
+      source: {
+        clientGeneration: snapshot.clientGeneration,
+        connectionEpoch: snapshot.connectionEpoch,
+      },
+    });
+    this.noteMetadataOwnerByServer.get(serverId)?.connectionChanged({
+      client: snapshot.client,
+      status: snapshot.connectionStatus === "online" ? "online" : "offline",
+      supported: noteFeatureAvailability(snapshot.client),
       source: {
         clientGeneration: snapshot.clientGeneration,
         connectionEpoch: snapshot.connectionEpoch,
@@ -2985,6 +3022,10 @@ export class HostRuntimeStore {
 
   getClient(serverId: string): DaemonClient | null {
     return this.controllers.get(serverId)?.getClient() ?? null;
+  }
+
+  getNoteMetadataOwner(serverId: string): NoteMetadataOwner | null {
+    return this.noteMetadataOwnerByServer.get(serverId) ?? null;
   }
 
   subscribe(serverId: string, listener: () => void): () => void {

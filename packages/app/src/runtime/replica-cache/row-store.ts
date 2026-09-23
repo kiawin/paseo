@@ -1,6 +1,6 @@
 export { REPLICA_ROW_STORE_SCHEMA_VERSION, REPLICA_SINGLETON_ROW_ID } from "./row-store-schema";
 
-export type ReplicaRowKind = "agent" | "workspace" | "project" | "timeline" | "checkpoint";
+export type ReplicaRowKind = "agent" | "workspace" | "project" | "timeline" | "note" | "checkpoint";
 
 export interface ReplicaRowKey {
   serverId: string;
@@ -27,6 +27,8 @@ export interface ReplicaRowApplyOptions {
 export interface ReplicaRowSize extends ReplicaRowKey {
   // UTF-8 byte length of the payload.
   bytes: number;
+  /** Cached note ownership only; note baselines need it without retaining every payload. */
+  noteProjectId?: string;
 }
 
 export interface ReplicaHostIndex {
