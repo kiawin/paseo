@@ -378,6 +378,7 @@ describe("translation resources", () => {
         "panels.file.filePanels.builtin.markdown",
         "panels.file.filePanels.builtin.owner",
         "panels.file.filePanels.option",
+        "panels.notes.hostHeading",
         "providerCatalog.types.acp",
         "providerUsage.timing.resetsAtWeekday",
         "settings.about.releaseChannel.nightly",
@@ -440,6 +441,24 @@ describe("translation resources", () => {
     for (const label of stashGuidance) {
       expect(label).toContain("贮藏（stash）");
       expect(label).not.toContain("暂存");
+    }
+  });
+
+  it("localizes the Notes surface copy in every supported language", () => {
+    const keys = [
+      "subtitle",
+      "tooltip",
+      "newNote",
+      "emptyTitle",
+      "emptyDescription",
+      "loadFailed",
+      "hostTooOld",
+      "disconnected",
+    ] as const;
+    for (const resource of [ar, es, fr, ja, ko, ptBR, ru, zhCN]) {
+      for (const key of keys) {
+        expect(resource.panels.notes[key]).not.toBe(en.panels.notes[key]);
+      }
     }
   });
 

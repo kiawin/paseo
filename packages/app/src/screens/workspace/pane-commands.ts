@@ -1,9 +1,9 @@
 import type { PaneCommands } from "@/panels/pane-context";
-import { paneLocalPlacement } from "@/stores/workspace-layout-store";
+import { paneLocalPlacement, useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { WorkspaceScreenModel } from "@/workspace/screen-model";
 
 export interface PaneCommandsInput {
-  model: Pick<WorkspaceScreenModel, "commands" | "dialogs">;
+  model: Pick<WorkspaceScreenModel, "commands" | "dialogs" | "workspace">;
   tabId: string;
   paneId: string | null;
   /** What the tab opens goes to its own pane, which takes focus, rather than the focused one. */
@@ -21,7 +21,7 @@ export function createPaneCommands({
   canOpenToSide,
   closeCurrentTab,
 }: PaneCommandsInput): PaneCommands {
-  const { commands, dialogs } = model;
+  const { commands, dialogs, workspace } = model;
   return {
     openTab(target) {
       const openedTabId = commands.tabs.open(target, {
@@ -39,6 +39,11 @@ export function createPaneCommands({
     closeCurrentTab,
     retargetCurrentTab(target) {
       commands.tabs.replace(tabId, target);
+    },
+    convertCurrentTabToNote(noteId) {
+      useWorkspaceLayoutStore
+        .getState()
+        .convertNoteDraftToNote(workspace.key, tabId, workspace.serverId, noteId);
     },
     setCurrentTabState(state) {
       commands.tabs.setState(tabId, state);

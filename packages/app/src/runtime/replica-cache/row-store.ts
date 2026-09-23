@@ -2,7 +2,7 @@ import type { ReplicaDirectoryRowKind } from "./row-store-schema";
 
 export { REPLICA_ROW_STORE_SCHEMA_VERSION, REPLICA_SINGLETON_ROW_ID } from "./row-store-schema";
 
-export type ReplicaRowKind = ReplicaDirectoryRowKind | "accounts" | "timeline";
+export type ReplicaRowKind = ReplicaDirectoryRowKind | "accounts" | "timeline" | "note";
 
 export interface ReplicaRowKey {
   serverId: string;
@@ -29,6 +29,8 @@ export interface ReplicaRowApplyOptions {
 export interface ReplicaRowSize extends ReplicaRowKey {
   // UTF-8 byte length of the payload.
   bytes: number;
+  /** Cached note ownership only; note baselines need it without retaining every payload. */
+  noteProjectId?: string;
 }
 
 export interface ReplicaHostIndex {
