@@ -3904,6 +3904,12 @@ export class Session {
         return this.handleWorkspacePinSetRequest(msg.workspaceId, msg.pinned, msg.requestId);
       case "workspace.base_branch.set.request":
         return this.handleWorkspaceBaseBranchSetRequest(msg);
+      case "workspace.agentTools.set.request":
+        return this.handleWorkspaceAgentToolsSetRequest(
+          msg.workspaceId,
+          msg.enabled,
+          msg.requestId,
+        );
       default:
         return undefined;
     }
@@ -5029,6 +5035,46 @@ export class Session {
       type: "workspace.archive.list.response",
       payload: { requestId: request.requestId, ...listed },
     });
+  }
+
+  private async handleWorkspaceAgentToolsSetRequest(
+    workspaceId: string,
+    enabled: boolean,
+    requestId: string,
+  ): Promise<void> {
+    const logContext = { workspaceId, enabled, requestId };
+    this.sessionLogger.info(logContext, "session: workspace.agentTools.set.request");
+    const emitResponse = (
+      accepted: boolean,
+      agentToolsEnabled: boolean | null,
+      error: string | null,
+    ) => {
+      this.emit({
+        type: "workspace.agentTools.set.response",
+        payload: { requestId, workspaceId, accepted, agentToolsEnabled, error },
+      });
+    };
+
+    try {
+      const updatedAt = new Date().toISOString();
+      const updated = await this.workspaceRegistry.update(workspaceId, (existing) => ({
+        ...existing,
+        ...(enabled ? { agentToolsEnabled: undefined } : { agentToolsEnabled: false }),
+        updatedAt,
+      }));
+      if (!updated) {
+        emitResponse(false, null, "Workspace not found");
+        return;
+      }
+      emitResponse(true, updated.agentToolsEnabled ?? null, null);
+      await this.emitWorkspaceUpdatesForWorkspaceIds([workspaceId]);
+    } catch (error) {
+      this.sessionLogger.error(
+        { ...logContext, err: error },
+        "session: workspace.agentTools.set.request error",
+      );
+      emitResponse(false, null, getErrorMessageOr(error, "Failed to set workspace Paseo tools"));
+    }
   }
 
   private async handleWorkspaceRecoveryInspectRequest(
@@ -7040,6 +7086,7 @@ export class Session {
       snapshot,
       includeGitData,
       setupStatus: this.workspaceSetupObservation.status(workspace),
+
       scripts: await this.buildWorkspaceScriptPayloadSnapshot(workspace, resolvedProjectRecord),
       project,
     });
@@ -7078,6 +7125,9 @@ export class Session {
       }),
       title: result.workspace.title,
       pinnedAt: result.workspace.pinnedAt,
+      ...(result.workspace.agentToolsEnabled !== undefined
+        ? { agentToolsEnabled: result.workspace.agentToolsEnabled }
+        : {}),
       ...(result.workspace.labels && result.workspace.labels.length > 0
         ? { labels: result.workspace.labels }
         : {}),

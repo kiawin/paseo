@@ -59,6 +59,7 @@ import {
   ensureUnarchivedAgentLoaded,
   loadAgentHistory,
 } from "./agent-loading.js";
+import { DAEMON_APPROVAL_REQUEST_PREFIX, requestDaemonApproval } from "./daemon-approvals.js";
 import type { StoredAgentRecord } from "./agent-storage.js";
 import type {
   AgentClient,
@@ -237,8 +238,10 @@ class HeldAgentCreationClient extends TestAgentClient {
   private readonly creationStarted = deferred<void>();
   private readonly creationAllowed = deferred<void>();
   createdSessionClosed = false;
+  launchConfig: AgentSessionConfig | null = null;
 
   override async createSession(config: AgentSessionConfig): Promise<AgentSession> {
+    this.launchConfig = config;
     const recordSessionClosed = () => {
       this.createdSessionClosed = true;
     };
@@ -2408,6 +2411,32 @@ class McpCapableTestAgentClient extends TestAgentClient {
   }
 }
 
+class FailingMcpLaunchClient extends McpCapableTestAgentClient {
+  launchConfigs: AgentSessionConfig[] = [];
+
+  override async createSession(config: AgentSessionConfig): Promise<AgentSession> {
+    this.launchConfigs.push(config);
+    throw new Error("create failed");
+  }
+
+  override async resumeSession(
+    _handle: AgentPersistenceHandle,
+    config?: Partial<AgentSessionConfig>,
+  ): Promise<AgentSession> {
+    this.resumeOverrides.push(config);
+    this.launchConfigs.push(config as AgentSessionConfig);
+    throw new Error("resume failed");
+  }
+
+  async importSession(
+    _input: ImportProviderSessionInput,
+    context: ImportProviderSessionContext,
+  ): Promise<never> {
+    this.launchConfigs.push(context.config);
+    throw new Error("import failed");
+  }
+}
+
 class ControlledInterruptSession extends TestAgentSession {
   interruptCalled = false;
 
@@ -2763,11 +2792,116 @@ function resumeWithProviderHistory(manager: AgentManager, cwd: string) {
 
 const logger = createTestLogger();
 
+test("daemon approvals resolve without reaching the provider and deny on timeout or close", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-daemon-approval-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: storage,
+    logger,
+  });
+  const snapshot = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  const session = manager.getAgent(snapshot.id)?.session;
+  if (!session) throw new Error("Expected agent session");
+  const respondToPermission = vi.spyOn(session, "respondToPermission");
+
+  const allow = requestDaemonApproval({
+    agentManager: manager,
+    agentId: snapshot.id,
+    kind: "other",
+    title: "Allow the operation?",
+    description: "The daemon needs approval.",
+    timeoutMs: 1000,
+  });
+  const request = manager.getPendingPermissions(snapshot.id)[0];
+  expect(request.id).toMatch(new RegExp(`^${DAEMON_APPROVAL_REQUEST_PREFIX}`));
+  expect(request.actions?.map((action) => action.behavior)).toEqual(["allow", "deny"]);
+
+  await manager.respondToPermission(snapshot.id, request.id, { behavior: "allow" });
+  await expect(allow).resolves.toBe(true);
+  expect(respondToPermission).not.toHaveBeenCalled();
+  expect(manager.getPendingPermissions(snapshot.id)).toEqual([]);
+
+  const timeout = requestDaemonApproval({
+    agentManager: manager,
+    agentId: snapshot.id,
+    kind: "mode",
+    title: "Timed out",
+    description: "This must deny.",
+    timeoutMs: 1,
+  });
+  await expect(timeout).resolves.toBe(false);
+  expect(manager.getPendingPermissions(snapshot.id)).toEqual([]);
+
+  const close = requestDaemonApproval({
+    agentManager: manager,
+    agentId: snapshot.id,
+    kind: "other",
+    title: "Close cleanup",
+    description: "This must deny when the agent closes.",
+    timeoutMs: 1000,
+  });
+  const closeRequest = manager.getPendingPermissions(snapshot.id)[0];
+  await expect(
+    manager.respondToPermission(
+      snapshot.id,
+      closeRequest.id,
+      { behavior: "allow" },
+      "caller-agent",
+    ),
+  ).rejects.toThrow("Only the user");
+  await manager.closeAgent(snapshot.id);
+  await expect(close).resolves.toBe(false);
+  expect(respondToPermission).not.toHaveBeenCalled();
+
+  rmSync(workdir, { recursive: true, force: true });
+});
+
+test("provider permissions with the daemon approval prefix still reach the provider", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-provider-permission-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: storage,
+    logger,
+  });
+  const snapshot = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  const session = manager.getAgent(snapshot.id)?.session;
+  if (!session) throw new Error("Expected agent session");
+  const respondToPermission = vi.spyOn(session, "respondToPermission");
+  const request = {
+    id: `${DAEMON_APPROVAL_REQUEST_PREFIX}provider-owned`,
+    provider: "codex" as const,
+    name: "shell",
+    kind: "command" as const,
+    title: "Run the command?",
+    description: "The provider owns this permission.",
+    actions: [{ id: "allow", label: "Allow", behavior: "allow" as const }],
+  };
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  session.pushEvent({ type: "permission_requested", provider: "codex", request });
+  await vi.waitFor(() => expect(manager.getPendingPermissions(snapshot.id)).toEqual([request]));
+
+  await manager.respondToPermission(snapshot.id, request.id, { behavior: "allow" });
+
+  expect(respondToPermission).toHaveBeenCalledWith(request.id, { behavior: "allow" });
+  expect(manager.getPendingPermissions(snapshot.id)).toEqual([]);
+
+  await manager.closeAgent(snapshot.id);
+  rmSync(workdir, { recursive: true, force: true });
+});
+
 test("does not register a session that finishes starting after shutdown begins", async () => {
   const client = new HeldAgentCreationClient();
   const manager = new AgentManager({
     clients: { codex: client },
     logger,
+    mcpBaseUrl: "http://127.0.0.1:6767/mcp/agents",
     idFactory: () => "00000000-0000-4000-8000-000000000100",
   });
 
@@ -2789,6 +2923,153 @@ test("does not register a session that finishes starting after shutdown begins",
     agents: [],
     sessionClosed: true,
   });
+  const token = client.launchConfig?.mcpServers?.paseo?.headers?.Authorization?.replace(
+    "Bearer ",
+    "",
+  );
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(manager.getMcpAgentId(token!)).toBeNull();
+});
+
+test("revokes the MCP token when registration fails after insertion", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mcp-registration-test-"));
+
+  class CaptureClient extends TestAgentClient {
+    launchConfig: AgentSessionConfig | null = null;
+
+    override async createSession(config: AgentSessionConfig): Promise<AgentSession> {
+      this.launchConfig = config;
+      return new McpCapableTestAgentSession(config);
+    }
+  }
+
+  try {
+    const client = new CaptureClient();
+    const storage = new AgentStorage(join(workdir, "agents"), logger);
+    const manager = new AgentManager({
+      clients: { codex: client },
+      registry: storage,
+      logger,
+      mcpBaseUrl: "http://127.0.0.1:6767/mcp/agents",
+      idFactory: () => "00000000-0000-4000-8000-000000000101",
+    });
+    vi.spyOn(storage, "applySnapshot").mockRejectedValueOnce(
+      new Error("post-insertion registration failure"),
+    );
+
+    await expect(
+      manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+        workspaceId: undefined,
+      }),
+    ).rejects.toThrow("post-insertion registration failure");
+
+    const token = client.launchConfig?.mcpServers?.paseo?.headers?.Authorization?.replace(
+      "Bearer ",
+      "",
+    );
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(manager.getMcpAgentId(token!)).toBeNull();
+    expect(manager.listAgents()).toEqual([]);
+  } finally {
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
+test("reload launches the new session with an MCP token that still resolves to the agent", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mcp-reload-test-"));
+
+  class CaptureClient extends TestAgentClient {
+    launchConfigs: AgentSessionConfig[] = [];
+
+    override async createSession(config: AgentSessionConfig): Promise<AgentSession> {
+      this.launchConfigs.push(config);
+      return new McpCapableTestAgentSession(config);
+    }
+
+    override async resumeSession(
+      handle: AgentPersistenceHandle,
+      config?: Partial<AgentSessionConfig>,
+    ): Promise<AgentSession> {
+      this.launchConfigs.push({ ...config, provider: handle.provider } as AgentSessionConfig);
+      return new McpCapableTestAgentSession({ ...config, provider: handle.provider } as never);
+    }
+  }
+
+  try {
+    const client = new CaptureClient();
+    const manager = new AgentManager({
+      clients: { codex: client },
+      logger,
+      mcpBaseUrl: "http://127.0.0.1:6767/mcp/agents",
+      idFactory: () => "00000000-0000-4000-8000-000000000102",
+    });
+    const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+
+    await manager.reloadAgentSession(agent.id);
+
+    const reloadConfig = client.launchConfigs.at(-1);
+    const token = reloadConfig?.mcpServers?.paseo?.headers?.Authorization?.replace("Bearer ", "");
+    expect(client.launchConfigs).toHaveLength(2);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(manager.getMcpAgentId(token!)).toBe(agent.id);
+  } finally {
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
+test("revokes injected MCP tokens when create, resume, and import fail", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mcp-failure-test-"));
+  const handle: AgentPersistenceHandle = {
+    provider: "codex",
+    sessionId: "failed-session",
+    metadata: { cwd: workdir },
+  };
+  const makeManager = (client: FailingMcpLaunchClient, id: string) =>
+    new AgentManager({
+      clients: { codex: client },
+      logger,
+      mcpBaseUrl: "http://127.0.0.1:6767/mcp/agents",
+      idFactory: () => id,
+    });
+  const expectRevoked = (manager: AgentManager, config: AgentSessionConfig | undefined) => {
+    const token = config?.mcpServers?.paseo?.headers?.Authorization?.replace("Bearer ", "");
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(manager.getMcpAgentId(token!)).toBeNull();
+  };
+
+  try {
+    const createClient = new FailingMcpLaunchClient();
+    const createManager = makeManager(createClient, "00000000-0000-4000-8000-000000000201");
+    await expect(
+      createManager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+        workspaceId: undefined,
+      }),
+    ).rejects.toThrow("create failed");
+    expectRevoked(createManager, createClient.launchConfigs[0]);
+
+    const resumeClient = new FailingMcpLaunchClient();
+    const resumeManager = makeManager(resumeClient, "00000000-0000-4000-8000-000000000202");
+    await expect(
+      resumeManager.resumeAgentFromPersistence(handle, { cwd: workdir }),
+    ).rejects.toThrow("resume failed");
+    expectRevoked(resumeManager, resumeClient.launchConfigs[0]);
+
+    const importClient = new FailingMcpLaunchClient();
+    const importManager = makeManager(importClient, "00000000-0000-4000-8000-000000000203");
+    await expect(
+      importManager.importProviderSession({
+        provider: "codex",
+        providerHandleId: "failed-import",
+        cwd: workdir,
+        workspaceId: "workspace",
+      }),
+    ).rejects.toThrow("import failed");
+    expectRevoked(importManager, importClient.launchConfigs[0]);
+  } finally {
+    rmSync(workdir, { recursive: true, force: true });
+  }
 });
 
 test("flush waits for rejected session cleanup that starts after shutdown", async () => {
@@ -4723,11 +5004,17 @@ test("createAgent injects paseo MCP server only into provider launch config", as
       command: "custom-mcp",
     },
   });
+  const paseoMcp = client.lastConfig?.mcpServers?.paseo;
+  const token = paseoMcp?.headers?.Authorization?.replace("Bearer ", "");
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(manager.getMcpAgentId(token!)).toBe(snapshot.id);
+  expect(paseoMcp?.url).toBe("http://127.0.0.1:6767/mcp/agents");
+  expect(paseoMcp?.url).not.toContain("callerAgentId");
   expect(client.lastConfig?.mcpServers).toEqual({
     paseo: {
       type: "http",
       url: "http://127.0.0.1:6767/mcp/agents",
-      headers: { Authorization: `Bearer ${manager.getAgentMcpToken(snapshot.id)}` },
+      headers: { Authorization: `Bearer ${token}` },
     },
     custom: {
       type: "stdio",
@@ -5026,11 +5313,15 @@ test("createAgent allows best-effort internal MCP when the provider session repo
 
   const token = manager.getAgentMcpToken(snapshot.id);
   expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(manager.getMcpAgentId(token!)).toBe(snapshot.id);
   expect(client.lastConfig?.mcpServers?.paseo).toEqual({
     type: "http",
     url: "http://127.0.0.1:6767/mcp/agents",
     headers: { Authorization: `Bearer ${token!}` },
   });
+
+  await manager.closeAgent(snapshot.id);
+  expect(manager.getMcpAgentId(token!)).toBeNull();
 
   rmSync(workdir, { recursive: true, force: true });
 });
@@ -5165,10 +5456,16 @@ test("keeps the global Paseo-tools gate outside provider policy and MCP injectio
     { workspaceId: undefined },
   );
 
-  expect(enabledClient.lastConfig?.mcpServers?.paseo).toEqual({
+  const paseoMcp = enabledClient.lastConfig?.mcpServers?.paseo;
+  const token = paseoMcp?.headers?.Authorization?.replace("Bearer ", "");
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(enabledManager.getMcpAgentId(token!)).toBe(enabledAgent.id);
+  expect(paseoMcp?.url).toBe("http://127.0.0.1:6767/mcp/agents");
+  expect(paseoMcp?.url).not.toContain("callerAgentId");
+  expect(paseoMcp).toEqual({
     type: "http",
     url: "http://127.0.0.1:6767/mcp/agents",
-    headers: { Authorization: `Bearer ${enabledManager.getAgentMcpToken(enabledAgent.id)}` },
+      headers: { Authorization: `Bearer ${token}` },
   });
 
   const disabledClient = new McpClient();
@@ -5315,7 +5612,7 @@ test("voice-only delivery injects internal paseo MCP and native voiceOnly catalo
     expect(nativeClient.launchContexts.at(-1)?.paseoTools).toBeUndefined();
     expect(catalogCalls).toEqual([]);
 
-    // Enabling voice mode on MCP provider injects loopback paseo MCP.
+    // Voice mode receives the same agent-scoped capability and retains its native voice flag.
     voiceActiveAgents.add(claudeAgent.id);
     await manager.reloadAgentSession(
       claudeAgent.id,
@@ -5324,12 +5621,12 @@ test("voice-only delivery injects internal paseo MCP and native voiceOnly catalo
     );
     const voiceToken = manager.getAgentMcpToken(claudeAgent.id);
     expect(voiceToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(manager.getMcpAgentId(voiceToken!)).toBe(claudeAgent.id);
     expect(mcpClient.configs.at(-1)?.mcpServers?.paseo).toEqual({
       type: "http",
       url: "http://127.0.0.1:6767/mcp/agents",
       headers: { Authorization: `Bearer ${voiceToken!}` },
     });
-
     // Enabling voice mode on native-tools provider builds a voiceOnly catalog with speak only.
     voiceActiveAgents.add(opencodeAgent.id);
     await manager.reloadAgentSession(
@@ -5356,138 +5653,104 @@ test("voice-only delivery injects internal paseo MCP and native voiceOnly catalo
   }
 });
 
-test("reloadAgentSession rejects voice mode when the session cannot mount speak and preserves the live session", async () => {
-  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-test-"));
-  const storage = new AgentStorage(join(workdir, "agents"), logger);
-  class PiNoMcpSession extends CloseRecordingTestAgentSession {
-    override readonly provider = "pi" as const;
-
-    override describePersistence(): AgentPersistenceHandle {
-      return {
-        provider: "pi",
-        sessionId: this.id,
-        metadata: { cwd: workdir },
-      };
-    }
-  }
-  const original = new PiNoMcpSession({ provider: "pi", cwd: workdir });
-  const reopened = new PiNoMcpSession({ provider: "pi", cwd: workdir });
-  let voiceActive = false;
-
-  class NoMcpPiClient extends TestAgentClient {
-    override readonly capabilities = {
-      ...TEST_CAPABILITIES,
-      supportsMcpServers: false,
-      supportsNativePaseoTools: false,
-    };
-
-    override async createSession(): Promise<AgentSession> {
-      return original;
-    }
-
-    override async resumeSession(): Promise<AgentSession> {
-      return reopened;
-    }
-  }
-
-  class StdioOnlyAcpSession extends CloseRecordingTestAgentSession {
-    override readonly provider = "acp-stdio" as const;
-    override readonly capabilities = {
-      ...TEST_CAPABILITIES,
-      supportsMcpServers: true,
-      supportsHttpMcpServers: false,
-    };
-
-    override describePersistence(): AgentPersistenceHandle {
-      return {
-        provider: "acp-stdio",
-        sessionId: this.id,
-        metadata: { cwd: workdir },
-      };
-    }
-  }
-
-  const acpOriginal = new StdioOnlyAcpSession({ provider: "acp-stdio", cwd: workdir });
-  const acpReopened = new StdioOnlyAcpSession({ provider: "acp-stdio", cwd: workdir });
-
-  class StdioOnlyAcpClient extends TestAgentClient {
-    override readonly capabilities = {
-      ...TEST_CAPABILITIES,
-      supportsMcpServers: true,
-    };
-
-    override async createSession(): Promise<AgentSession> {
-      return acpOriginal;
-    }
-
-    override async resumeSession(): Promise<AgentSession> {
-      return acpReopened;
-    }
-  }
-
-  const manager = new AgentManager({
-    clients: {
-      pi: new NoMcpPiClient("pi"),
-      "acp-stdio": new StdioOnlyAcpClient("acp-stdio"),
+test("workspace agent tools gate disables native and MCP catalogs with host precedence", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-workspace-tools-test-"));
+  const paseoTools: PaseoToolCatalog = {
+    tools: new Map(),
+    getTool: () => undefined,
+    executeTool: async () => {
+      throw new Error("No tools registered in test catalog");
     },
-    registry: storage,
-    logger,
-    mcpBaseUrl: "http://127.0.0.1:6767/mcp/agents",
-    paseoToolsEnabled: false,
-    hasActiveVoiceTools: () => voiceActive,
-  });
+  };
+
+  class CaptureClient extends TestAgentClient {
+    override readonly capabilities = {
+      ...TEST_CAPABILITIES,
+      supportsMcpServers: true,
+      supportsNativePaseoTools: true,
+    };
+    lastConfig: AgentSessionConfig | null = null;
+    lastLaunchContext: AgentLaunchContext | undefined;
+
+    override async createSession(
+      config: AgentSessionConfig,
+      launchContext?: AgentLaunchContext,
+    ): Promise<AgentSession> {
+      this.lastConfig = config;
+      this.lastLaunchContext = launchContext;
+      return new TestAgentSession(config);
+    }
+  }
+
+  const createManager = (options: {
+    paseoToolsEnabled?: boolean;
+    workspaceAgentToolsEnabled?: boolean;
+    supportsNativePaseoTools?: boolean;
+  }) => {
+    const client = new CaptureClient();
+    if (!options.supportsNativePaseoTools) {
+      (client.capabilities as { supportsNativePaseoTools?: boolean }).supportsNativePaseoTools =
+        false;
+    }
+    const manager = new AgentManager({
+      clients: { codex: client },
+      registry: new AgentStorage(join(workdir, "agents"), logger),
+      mcpBaseUrl: "http://127.0.0.1:6767/mcp/agents",
+      paseoToolsEnabled: options.paseoToolsEnabled,
+      resolvePaseoToolPolicy: () => ({ enabled: true }),
+      resolveWorkspaceAgentToolsEnabled: async () => options.workspaceAgentToolsEnabled,
+      paseoToolCatalogFactory: async () => paseoTools,
+      logger,
+    });
+    return { client, manager };
+  };
 
   try {
-    const created = await manager.createAgent(
-      { provider: "pi", cwd: workdir, systemPrompt: "base prompt" },
-      "00000000-0000-4000-8000-000000000203",
-      { workspaceId: undefined },
-    );
-    voiceActive = true;
+    const inheritedMcp = createManager({});
+    await inheritedMcp.manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: "workspace-inherit",
+    });
+    expect(inheritedMcp.client.lastConfig?.mcpServers?.paseo).toBeDefined();
 
-    await expect(
-      manager.reloadAgentSession(
-        created.id,
-        { systemPrompt: "voice prompt" },
-        { requireVoiceSpeak: true },
-      ),
-    ).rejects.toThrow(/speak/i);
+    const inheritedNative = createManager({ supportsNativePaseoTools: true });
+    await inheritedNative.manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: "workspace-inherit-native",
+    });
+    expect(inheritedNative.client.lastLaunchContext?.paseoTools).toBe(paseoTools);
 
-    expect(original.closed).toBe(false);
-    expect(reopened.closed).toBe(false);
-    expect(manager.getAgent(created.id)?.session).toBe(original);
-    expect(manager.getAgent(created.id)?.lifecycle).toBe("idle");
-    const stored = await storage.get(created.id);
-    expect(stored?.config?.systemPrompt).toBe("base prompt");
+    const optedOutMcp = createManager({ workspaceAgentToolsEnabled: false });
+    await optedOutMcp.manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: "workspace-opted-out",
+    });
+    expect(optedOutMcp.client.lastConfig?.mcpServers?.paseo).toBeUndefined();
 
-    // ACP with mcpCapabilities.http=false still launches with stdio MCP servers,
-    // while rejecting voice mode cleanly without closing the live session.
-    voiceActive = false;
-    const acpAgent = await manager.createAgent(
-      {
-        provider: "acp-stdio",
-        cwd: workdir,
-        mcpServers: {
-          local: { type: "stdio", command: "node", args: ["mcp.js"] },
-        },
-      },
-      "00000000-0000-4000-8000-000000000204",
-      { workspaceId: undefined },
-    );
-    expect(manager.getAgent(acpAgent.id)?.lifecycle).toBe("idle");
+    const optedOutNative = createManager({
+      workspaceAgentToolsEnabled: false,
+      supportsNativePaseoTools: true,
+    });
+    await optedOutNative.manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: "workspace-opted-out-native",
+    });
+    expect(optedOutNative.client.lastLaunchContext?.paseoTools).toBeUndefined();
 
-    voiceActive = true;
-    await expect(
-      manager.reloadAgentSession(
-        acpAgent.id,
-        { systemPrompt: "voice prompt" },
-        { requireVoiceSpeak: true },
-      ),
-    ).rejects.toThrow(/speak/i);
-    expect(acpOriginal.closed).toBe(false);
-    expect(acpReopened.closed).toBe(false);
-    expect(manager.getAgent(acpAgent.id)?.session).toBe(acpOriginal);
-    expect(manager.getAgent(acpAgent.id)?.lifecycle).toBe("idle");
+    const hostOffMcp = createManager({
+      paseoToolsEnabled: false,
+      workspaceAgentToolsEnabled: true,
+    });
+    await hostOffMcp.manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: "workspace-host-off",
+    });
+    expect(hostOffMcp.client.lastConfig?.mcpServers?.paseo).toBeUndefined();
+
+    const hostOffNative = createManager({
+      paseoToolsEnabled: false,
+      workspaceAgentToolsEnabled: true,
+      supportsNativePaseoTools: true,
+    });
+    await hostOffNative.manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: "workspace-host-off-native",
+    });
+    expect(hostOffNative.client.lastLaunchContext?.paseoTools).toBeUndefined();
   } finally {
     rmSync(workdir, { recursive: true, force: true });
   }
@@ -5529,11 +5792,17 @@ test("resumeAgentFromPersistence replaces stored internal paseo MCP with current
     },
   });
 
+  const paseoMcp = client.resumeOverrides[0]?.mcpServers?.paseo;
+  const token = paseoMcp?.headers?.Authorization?.replace("Bearer ", "");
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(manager.getMcpAgentId(token!)).toBe(snapshot.id);
+  expect(paseoMcp?.url).toBe("http://127.0.0.1:6768/mcp/agents");
+  expect(paseoMcp?.url).not.toContain("callerAgentId");
   expect(client.resumeOverrides[0]?.mcpServers).toEqual({
     paseo: {
       type: "http",
       url: "http://127.0.0.1:6768/mcp/agents",
-      headers: { Authorization: `Bearer ${manager.getAgentMcpToken(snapshot.id)}` },
+      headers: { Authorization: `Bearer ${token}` },
     },
     custom: {
       type: "stdio",

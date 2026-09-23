@@ -1525,6 +1525,8 @@ export const ko: TranslationResources = {
         pin: "상단에 고정",
         unpin: "고정 해제",
         select: "선택",
+        enableAgentTools: "Enable Paseo tools (next launch)",
+        disableAgentTools: "Disable Paseo tools (next launch)",
         archive: "보관",
         archiveWorkspace: "워크스페이스 보관",
         markAsRead: "읽음으로 표시",
@@ -3667,6 +3669,12 @@ export const ko: TranslationResources = {
           hint: "Paseo와 플러그인이 에이전트에 도구를 제공할 수 있게 합니다.",
           accessibilityLabel: "도구 활성화",
           updateFailed: "도구를 업데이트할 수 없습니다.",
+        },
+        enforceReachability: en.settings.host.orchestration.enforceReachability,
+        cwdReachability: {
+          title: "Allow messages to agents in nested folders",
+          hint: "Lets an agent message any agent working in a folder inside its own. Turn this off so agents can only message agents they created, agents that created them, or agents with the same creator.",
+          accessibilityLabel: "Allow messages to agents in nested folders",
         },
         systemPrompt: {
           title: "시스템 프롬프트",

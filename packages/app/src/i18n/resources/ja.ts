@@ -1531,6 +1531,8 @@ export const ja: TranslationResources = {
         pin: "上部に固定",
         unpin: "固定解除",
         select: "選択",
+        enableAgentTools: "Enable Paseo tools (next launch)",
+        disableAgentTools: "Disable Paseo tools (next launch)",
         archive: "アーカイブ",
         archiveWorkspace: "ワークスペースをアーカイブ",
         markAsRead: "既読にする",
@@ -3616,6 +3618,12 @@ export const ja: TranslationResources = {
           hint: "Paseo とプラグインからエージェントへツールを提供します。",
           accessibilityLabel: "ツールを有効にする",
           updateFailed: "ツールを更新できませんでした。",
+        },
+        enforceReachability: en.settings.host.orchestration.enforceReachability,
+        cwdReachability: {
+          title: "Allow messages to agents in nested folders",
+          hint: "Lets an agent message any agent working in a folder inside its own. Turn this off so agents can only message agents they created, agents that created them, or agents with the same creator.",
+          accessibilityLabel: "Allow messages to agents in nested folders",
         },
         systemPrompt: {
           title: "システムプロンプト",
