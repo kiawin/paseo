@@ -562,13 +562,17 @@ describe("agent MCP end-to-end (offline)", () => {
       agentId = typeof payload?.agentId === "string" ? payload.agentId : null;
       expect(agentId).toBeTruthy();
 
-      expect(recorder.recordedLaunches.at(-1)?.mcpServers).toMatchObject({
-        paseo: {
-          type: "http",
-          url: `http://127.0.0.1:${port}/_internal/mcp/agents`,
-          headers: { Authorization: `Bearer ${daemon.agentManager.getAgentMcpToken(agentId!)}` },
-        },
+      const injectedPaseoMcp = recorder.recordedLaunches.at(-1)?.mcpServers?.paseo;
+      expect(injectedPaseoMcp).toMatchObject({
+        type: "http",
+        url: `http://127.0.0.1:${port}/_internal/mcp/agents`,
+        headers: { Authorization: expect.stringMatching(/^Bearer \S+$/) },
       });
+      const injectedToken =
+        injectedPaseoMcp?.type === "http"
+          ? injectedPaseoMcp.headers?.Authorization?.replace(/^Bearer /, "")
+          : undefined;
+      expect(daemon.agentManager.getMcpAgentId(injectedToken ?? "")).toBe(agentId);
       const injectedAgent = daemon.agentManager.getAgent(agentId!);
       expect(injectedAgent?.config.mcpServers?.paseo).toBeUndefined();
 
@@ -763,13 +767,17 @@ describe("agent MCP end-to-end (offline)", () => {
       agentId = typeof payload?.agentId === "string" ? payload.agentId : null;
       expect(agentId).toBeTruthy();
 
-      expect(recorder.recordedLaunches.at(-1)?.mcpServers).toMatchObject({
-        paseo: {
-          type: "http",
-          url: `http://127.0.0.1:${port}/_internal/mcp/agents`,
-          headers: { Authorization: `Bearer ${daemon.agentManager.getAgentMcpToken(agentId!)}` },
-        },
+      const injectedPaseoMcp = recorder.recordedLaunches.at(-1)?.mcpServers?.paseo;
+      expect(injectedPaseoMcp).toMatchObject({
+        type: "http",
+        url: `http://127.0.0.1:${port}/_internal/mcp/agents`,
+        headers: { Authorization: expect.stringMatching(/^Bearer \S+$/) },
       });
+      const injectedToken =
+        injectedPaseoMcp?.type === "http"
+          ? injectedPaseoMcp.headers?.Authorization?.replace(/^Bearer /, "")
+          : undefined;
+      expect(daemon.agentManager.getMcpAgentId(injectedToken ?? "")).toBe(agentId);
       const injectedAgent = daemon.agentManager.getAgent(agentId!);
       expect(injectedAgent?.config.mcpServers?.paseo).toBeUndefined();
     } finally {

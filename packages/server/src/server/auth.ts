@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { compare, hash, hashSync } from "bcryptjs";
 import type { RequestHandler } from "express";
 import type { DaemonPasswordStore } from "./auth/daemon-password-store.js";
@@ -221,4 +222,10 @@ export async function resolveAgentMcpCaller(
   }
 
   return { kind: "unauthorized" };
+}
+
+export function tokensMatch(providedToken: string, expectedToken: string): boolean {
+  const provided = Buffer.from(providedToken);
+  const expected = Buffer.from(expectedToken);
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
 }

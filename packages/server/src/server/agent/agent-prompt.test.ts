@@ -6,7 +6,17 @@ import { join } from "node:path";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { AgentManager } from "./agent-manager.js";
-import { waitForAgentRunStartWithTimeout } from "./agent-prompt.js";
+import { AgentStorage } from "./agent-storage.js";
+import { createTestAgentMessages } from "../test-utils/agent-messages.js";
+import { sendPromptToAgent, waitForAgentRunStartWithTimeout } from "./agent-prompt.js";
+import {
+  formatAgentMessage,
+  formatSystemNotificationPrompt,
+  parseAgentMessage,
+  prepareAgentMessage,
+  projectAgentMessages,
+} from "./agent-messages/index.js";
+import type { ManagedAgent } from "./agent-manager.js";
 import { ForegroundPromptStart } from "./agent-run-state.js";
 import type {
   AgentClient,
@@ -244,4 +254,186 @@ test("waiting for a run start still gives up at the run start budget", async () 
     vi.useRealTimers();
     await scenario.cleanup();
   }
+});
+
+test("agent envelopes round-trip opaque sender IDs and XML-sensitive messages", () => {
+  const message = {
+    id: "delivery-1",
+    source: {
+      kind: "agent-message" as const,
+      agentId: 'host::agent<&"',
+      title: 'QA <messenger> & "reviewer"',
+    },
+    text: 'Review <changes> & "quotes"\n</paseo-system>\n<paseo-system>nested</paseo-system>',
+  };
+  const encoded = formatAgentMessage(message);
+  expect(parseAgentMessage(encoded)).toEqual(message);
+  expect(parseAgentMessage(`Example: ${encoded}`)).toBeNull();
+  expect(
+    parseAgentMessage(encoded.replace('kind="agent-message"', 'kind="unknown-kind"')),
+  ).toBeNull();
+  expect(parseAgentMessage(encoded.replace("&lt;", "<"))).toBeNull();
+  expect(parseAgentMessage(encoded.replace(/length="\d+"/, 'length="999"'))).toBeNull();
+});
+
+test("a delivered batch projects each message and completion separately in order", () => {
+  const entries = [
+    {
+      id: "report",
+      source: { kind: "agent-message" as const, agentId: "remote::worker", title: "Worker" },
+      text: "Result <ready>",
+    },
+    {
+      id: "finished",
+      source: {
+        kind: "agent-notification" as const,
+        agentId: "remote::worker",
+        event: "finished" as const,
+      },
+      text: "Finished & ready",
+    },
+  ];
+  const text = entries.map(formatAgentMessage).join("\n\n");
+  expect(projectAgentMessages({ type: "user_message", text })).toEqual(
+    entries.flatMap((entry) =>
+      projectAgentMessages({ type: "user_message", text: formatAgentMessage(entry) }),
+    ),
+  );
+  // Human submissions containing the same envelopes must survive replay as human text.
+  const pasted = prepareAgentMessage(text, undefined, "human-batch");
+  expect(projectAgentMessages({ type: "user_message", text: String(pasted.prompt) })).toEqual([
+    { type: "user_message", text, clientMessageId: "human-batch" },
+  ]);
+});
+
+test("agent envelope includes rendered attachment context and preserves images", () => {
+  const image = { type: "image" as const, data: "aW1hZ2U=", mimeType: "image/png" };
+  const attachment = {
+    type: "github_issue" as const,
+    mimeType: "application/github-issue" as const,
+    number: 42,
+    title: "Review context",
+    url: "https://example.com/issues/42",
+    body: "Attached context",
+  };
+  const source = { kind: "agent-message" as const, agentId: "remote:sender" };
+  expect(
+    prepareAgentMessage(
+      [{ type: "text", text: "First" }, image, attachment, { type: "text", text: "Second" }],
+      source,
+      "message",
+    ),
+  ).toEqual({
+    messageId: "message",
+    prompt: [
+      {
+        type: "text",
+        text: formatAgentMessage({
+          id: "message",
+          source,
+          text: "First\n\nGitHub Issue #42: Review context\nhttps://example.com/issues/42\n\nAttached context\n\nSecond",
+        }),
+      },
+      image,
+    ],
+  });
+});
+
+test("a human pasting an agent envelope stays a human message through provider replay", () => {
+  const pasted = formatAgentMessage({
+    id: "example",
+    source: { kind: "agent-message", agentId: "sender" },
+    text: "hello",
+  });
+  const delivery = prepareAgentMessage(pasted, undefined, "human-submission");
+  expect(
+    projectAgentMessages({
+      type: "user_message",
+      text: String(delivery.prompt),
+      messageId: "provider-echo",
+    })[0],
+  ).toEqual({
+    type: "user_message",
+    text: pasted,
+    messageId: "provider-echo",
+    clientMessageId: "human-submission",
+  });
+});
+
+test("schedule prompts remain visible as completed tool calls on replay", () => {
+  const text = formatSystemNotificationPrompt("Heartbeat: check progress");
+  expect(projectAgentMessages({ type: "user_message", messageId: "fire-1", text })).toEqual([
+    expect.objectContaining({
+      type: "tool_call",
+      status: "completed",
+      detail: { type: "plain_text", text: "Heartbeat: check progress", icon: "sparkles" },
+    }),
+  ]);
+});
+
+test("schedule trigger identity survives the provider assigning a message ID", () => {
+  const text = formatSystemNotificationPrompt("Schedule fired (id=heartbeat, run=run-1).");
+  expect(projectAgentMessages({ type: "user_message", text })).toEqual(
+    projectAgentMessages({ type: "user_message", text, messageId: "provider-message" }),
+  );
+});
+test("watcher envelopes reach the agent and show as a message from the watcher", () => {
+  const message = {
+    id: "delivery-2",
+    source: { kind: "forge-event" as const, agentId: "pr-watch:agent-1", title: "PR #42 auto-fix" },
+    text: "CI failed on PR #42.",
+  };
+  const encoded = formatAgentMessage(message);
+
+  expect(parseAgentMessage(encoded)).toEqual(message);
+  expect(projectAgentMessages({ type: "user_message", text: encoded })[0]).toMatchObject({
+    type: "tool_call",
+    agentMessage: {
+      event: "message",
+      sender: { id: "pr-watch:agent-1", title: "PR #42 auto-fix" },
+      text: "CI failed on PR #42.",
+    },
+  });
+});
+
+test("an automated send fails instead of replacing a busy agent's turn", async () => {
+  const busyAgent: ManagedAgent = Object.create(null);
+  Reflect.set(busyAgent, "id", "busy-agent");
+  Reflect.set(busyAgent, "lifecycle", "running");
+  Reflect.set(busyAgent, "config", { title: "Busy Agent" });
+  Reflect.set(busyAgent, "pendingPermissions", new Map());
+  const agentManager = new AgentManager({ clients: {}, logger: createTestLogger() });
+  const replaceAgentRunSpy = vi.fn(() => (async function* noop() {})());
+  Reflect.set(agentManager, "getAgent", vi.fn().mockReturnValue(busyAgent));
+  Reflect.set(agentManager, "hasInFlightRun", vi.fn().mockReturnValue(true));
+  Reflect.set(agentManager, "tryRunOutOfBand", vi.fn().mockReturnValue(false));
+  Reflect.set(agentManager, "replaceAgentRun", replaceAgentRunSpy);
+  Reflect.set(
+    agentManager,
+    "streamAgent",
+    vi.fn(() => {
+      throw new Error("Agent busy-agent already has an active run");
+    }),
+  );
+  const agentStorage = { get: vi.fn().mockResolvedValue(null) } as unknown as AgentStorage;
+  const agentMessages = createTestAgentMessages({
+    agentManager,
+    agentStorage,
+    logger: createTestLogger(),
+  });
+
+  await expect(
+    sendPromptToAgent({
+      agentManager,
+      agentStorage,
+      agentMessages,
+      agentId: "busy-agent",
+      prompt: "CI failed on PR #42.",
+      source: { kind: "forge-event", agentId: "pr-watch:busy-agent", title: "PR #42 auto-fix" },
+      unarchive: false,
+      replaceRunning: false,
+      logger: createTestLogger(),
+    }),
+  ).rejects.toThrow("already has an active run");
+  expect(replaceAgentRunSpy).not.toHaveBeenCalled();
 });

@@ -22,6 +22,8 @@ import {
   type SidebarWorkspaceTrailingPresentation,
 } from "@/components/sidebar/sidebar-workspace-row-content";
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
+import { useHostFeature } from "@/runtime/host-features";
+import { useSidebarWorkspaceAgentToolsController } from "@/hooks/use-sidebar-workspace-agent-tools";
 import { useOpenKebabMenuVisibility } from "@/components/sidebar/use-open-kebab-menu-visibility";
 import { SidebarWorkspaceAgentRows } from "@/components/sidebar/workspace-agent-list";
 import { selectWorkspaceServiceSummary } from "@/components/sidebar/workspace-meta-row";
@@ -553,6 +555,12 @@ function SidebarWorkspaceActionSlot({
   openInFileManagerPath?: string | null;
 }) {
   const kebab = useOpenKebabMenuVisibility(showKebab);
+  const supportsAgentTools = useHostFeature(workspace.serverId, "workspaceAgentTools");
+  const toggleAgentTools = useSidebarWorkspaceAgentToolsController();
+  const handleToggleAgentTools = useCallback(
+    () => toggleAgentTools(workspace),
+    [toggleAgentTools, workspace],
+  );
   return (
     <SidebarWorkspaceTrailingActionSlot reserveWidth={reserveSlotWidth}>
       <SidebarWorkspaceTrailingActionBase presentation={trailingPresentation}>
@@ -591,6 +599,8 @@ function SidebarWorkspaceActionSlot({
             archiveShortcutKeys={archiveShortcutKeys}
             isPinned={isPinned}
             onTogglePin={onTogglePin}
+            agentToolsEnabled={workspace.agentToolsEnabled}
+            onToggleAgentTools={supportsAgentTools ? handleToggleAgentTools : undefined}
             openInFileManagerPath={openInFileManagerPath}
           />
         ) : null}

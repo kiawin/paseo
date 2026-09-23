@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { experimental_createMCPClient } from "ai";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -14,6 +14,7 @@ import { createTestAgentClients } from "../test-utils/fake-agent-client.js";
 import type { AgentClient, AgentProvider, AgentSessionConfig } from "./agent-sdk-types.js";
 import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { DaemonClient } from "../test-utils/daemon-client.js";
+import { hashDaemonPassword } from "../auth.js";
 import { parseAgentMessage } from "./agent-messages/index.js";
 
 interface StructuredContent {
@@ -157,6 +158,20 @@ let parentAgentId: string;
 let parentAgentCwd: string;
 let worktreeRepoCwd: string;
 let launchConfigsByProvider: Record<AgentProvider, AgentSessionConfig[]>;
+let mcpTokenDir: string;
+
+const TEST_DAEMON_PASSWORD = "daemon-secret";
+
+async function readAgentMcpToken(agentId: string): Promise<string> {
+  return await readFile(path.join(mcpTokenDir, `${agentId}.token`), "utf8");
+}
+
+async function createAgentMcpClient(port: number, agentId: string): Promise<McpClient> {
+  return await createMcpClient(
+    `http://127.0.0.1:${port}/_internal/mcp/agents`,
+    await readAgentMcpToken(agentId),
+  );
+}
 
 const seededAgentProfile = {
   id: "ui-profile",
@@ -282,10 +297,15 @@ beforeAll(async () => {
   tempRoot = await mkdtemp(path.join(os.tmpdir(), "mcp-parity-e2e-"));
   parentAgentCwd = await makeCwd("parent-agent-cwd");
   worktreeRepoCwd = await makeCwd("worktree-repo");
+  // The daemons run in this process, so the daemon writes each agent's token here.
+  mcpTokenDir = path.join(tempRoot, "mcp-tokens");
+  await mkdir(mcpTokenDir);
+  process.env.PASEO_TEST_MCP_TOKEN_DIR = mcpTokenDir;
 
   daemonHandle = await createTestPaseoDaemon({
     agentClients: createRecordingAgentClients(),
     agentProfiles: [seededAgentProfile],
+    auth: { password: hashDaemonPassword(TEST_DAEMON_PASSWORD) },
   });
   const localRequest = ownerRequest(daemonHandle.ownerEndpoint!);
   topLevelClient = await createMcpClient(
@@ -303,10 +323,7 @@ beforeAll(async () => {
   });
   parentAgentId = str(parentPayload.agentId);
 
-  agentScopedClient = await createMcpClient(
-    `http://127.0.0.1:${daemonHandle.port}/_internal/mcp/agents?callerAgentId=${parentAgentId}`,
-    localRequest,
-  );
+  agentScopedClient = await createAgentMcpClient(daemonHandle.port, parentAgentId);
 
   execSync("git init -b main", { cwd: worktreeRepoCwd, stdio: "pipe" });
   execSync("git config user.email 'test@example.com'", { cwd: worktreeRepoCwd, stdio: "pipe" });
@@ -324,6 +341,7 @@ afterAll(async () => {
   await agentScopedClient?.close();
   await topLevelClient?.close();
   await daemonHandle?.close();
+  delete process.env.PASEO_TEST_MCP_TOKEN_DIR;
   await rm(tempRoot, { recursive: true, force: true });
 });
 
@@ -684,7 +702,7 @@ describe("Suite A: Core Fixes", () => {
         paseo: {
           type: "http",
           url: expectedUrl,
-          headers: { Authorization: `Bearer ${expectedToken!}` },
+          headers: { Authorization: `Bearer ${await readAgentMcpToken(agentId)}` },
         },
       });
       expect(snapshot.config.mcpServers?.paseo).toBeUndefined();
