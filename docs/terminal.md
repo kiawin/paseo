@@ -27,6 +27,10 @@ Rows draw left to right in logical order, so Arabic letters join on the wrong si
 - Only a `claim` (focus or direct interaction) transfers PTY size. An `update` from any other connection is ignored, so an idle phone cannot steal it.
 - Do not resize the renderer during a replay. Apply the latest size after the replay and before live bytes.
 - Input is dropped until the terminal reattaches. Queued input would run against a screen the user has not seen.
+- When a command needs a secret, `create_terminal` with `requestUserInput: true` requires a pinned
+  name and raises terminal attention attributed to the requesting agent. The daemon rejects
+  `send_terminal_keys` for the life of that terminal. Keep this restriction while worker creation
+  is pending, including after a request timeout.
 - Plugin sessions report queued IPC bytes as `bufferedAmount`, which feeds terminal backpressure.
 
 ## Performance
