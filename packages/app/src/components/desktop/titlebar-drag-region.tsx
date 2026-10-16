@@ -27,6 +27,9 @@ export const WINDOW_NO_DRAG_DATASET = { "window-no-drag": "" };
 /** Marks an in-app overlay/portal host whose interactive controls can float over the titlebar. */
 export const WINDOW_OVERLAY_HOST_DATASET = { "window-overlay-host": "" };
 
+/** Marks scrollable/content surfaces as interactive rather than draggable. */
+export const WINDOW_CONTENT_DATASET = { "window-content": "" };
+
 export const titlebarDragSurfaceStyle: React.CSSProperties = {
   cursor: "default",
   // @ts-expect-error — WebkitAppRegion is not in CSSProperties
