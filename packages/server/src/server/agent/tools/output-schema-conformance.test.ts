@@ -22,6 +22,7 @@ import { ArtifactStore } from "../../artifact-store.js";
 import { createTempDirSync, removeTempDirSync } from "../../../test-utils/temp-dir.js";
 import { createTestLogger } from "../../../test-utils/test-logger.js";
 import { createTestProjectConfigStore } from "../../../test-utils/project-config-store.js";
+import { runGitCommand } from "../../../utils/run-git-command.js";
 import { BrowserToolsBroker, type BrowserHostClient } from "../../browser-tools/broker.js";
 import {
   createPersistedWorkspaceRecord,
@@ -68,6 +69,22 @@ const noteStore = new NoteStore(join(REPO_CWD, "notes"), createTestLogger());
 const EXAMPLE_NOTE = "Conformance note";
 let exampleNoteId: string;
 beforeAll(async () => {
+  await runGitCommand(["init", "--initial-branch=main"], { cwd: REPO_CWD });
+  await runGitCommand(
+    [
+      "-c",
+      "user.name=Conformance Test",
+      "-c",
+      "user.email=conformance@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "Fixture",
+    ],
+    { cwd: REPO_CWD },
+  );
   const saved = await noteStore.save({ projectId: PROJECT_ID, body: EXAMPLE_NOTE });
   exampleNoteId = saved.record.noteId;
 });
@@ -714,6 +731,24 @@ function createConformanceDeps(options?: {
     projectConfigStore: createTestProjectConfigStore(),
     listActiveWorkspaces: async () => [workspace],
     createWorkspaceArchive: () => workspaceArchive,
+    createPaseoWorktree: async (input) => {
+      const branchName = (input.action === "branch-off" ? input.branchName : undefined) ?? "topic";
+      const worktreePath = join(REPO_CWD, "worktree");
+      const worktreeWorkspace = createWorkspaceRecord({
+        workspaceId: "conformance-worktree",
+        kind: "worktree",
+        branch: branchName,
+        cwd: worktreePath,
+      });
+      workspaces.set(worktreeWorkspace.workspaceId, worktreeWorkspace);
+      return {
+        worktree: { branchName, worktreePath },
+        intent: { kind: "branch-off", branchName, baseBranch: "main" },
+        workspace: worktreeWorkspace,
+        repoRoot: REPO_CWD,
+        created: true,
+      };
+    },
     createDirectoryWorkspace: async (_cwd, title) =>
       createWorkspaceRecord({ title: title ?? "Created Workspace" }),
     emitWorkspaceUpdatesForWorkspaceIds: async () => {},
@@ -728,10 +763,15 @@ function createConformanceDeps(options?: {
 
 const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
   speak: { text: "Hello world" },
+  move_to_worktree: { branchName: "topic", task: "Continue the fixture" },
   list_notes: {},
-  get read_note() { return { noteId: exampleNoteId }; },
+  get read_note() {
+    return { noteId: exampleNoteId };
+  },
   search_notes: { query: "Conformance" },
-  get pin_note() { return { noteId: exampleNoteId }; },
+  get pin_note() {
+    return { noteId: exampleNoteId };
+  },
   write_note: { body: "New note" },
   get patch_note() {
     return { noteId: exampleNoteId, edits: [{ oldText: EXAMPLE_NOTE, newText: "Patched note" }] };

@@ -185,6 +185,13 @@ Creates an agent and starts its initial turn asynchronously (returns without wai
 
 :::
 
+:::entry[`move_to_worktree` — Continue in a worktree {#move_to_worktree}]
+**Scope**: `agent` · **Group**: `orchestration` · **Permission**: `workspace.write`
+
+Create a new worktree from your current branch and hand the task and conversation to a new agent there. Supply `branchName` and `task`. Set `carryChanges: true` to copy uncommitted tracked and untracked changes, or supply `title` to name the workspace.
+
+:::
+
 :::entry[`send_agent_prompt` — Send a prompt to an agent {#send_agent_prompt}]
 **Scope**: `both` · **Group**: `orchestration` · **Permission**: `workspace.write`
 
