@@ -17,6 +17,7 @@ import { MaterialFileIcon } from "@/components/material-file-icon";
 import { WORKSPACE_TREE_ICON_SIZE } from "@/components/tree-primitives";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { Draggable, DropZone, type DragPayload, type DropContext } from "@/dnd";
+import { useWorkspaceFileDragSource } from "@/desktop/attachments/use-workspace-file-drag-source";
 import { getFileNameFromPath } from "./utils";
 import type { WorkspaceFileComposerAttachment, WorkspaceFileSelection } from "./types";
 import { resolveWorkspaceFileDrop, type WorkspaceFileDragPayload } from "./workspace-file-drag";
@@ -47,6 +48,7 @@ export interface WorkspaceFileDraggableProps {
   workspaceId: string | null | undefined;
   path: string;
   selection?: WorkspaceFileSelection;
+  size?: number;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   children?: ReactNode;
@@ -63,6 +65,7 @@ export function WorkspaceFileDraggable({
   workspaceId,
   path,
   selection = WHOLE_FILE_SELECTION,
+  size,
   style,
   testID,
   children,
@@ -91,9 +94,17 @@ export function WorkspaceFileDraggable({
     [canDrag, normalizedPath, selection, serverId, workspaceId],
   );
 
-  if (!payload) {
+  const nativeDragRef = useWorkspaceFileDragSource({
+    enabled: canDrag,
+    serverId,
+    workspaceId,
+    path: normalizedPath,
+    selection,
+    size,
+  });
+  if (!payload || nativeDragRef) {
     return (
-      <View style={style} testID={testID}>
+      <View ref={nativeDragRef} style={style} testID={testID}>
         {children}
       </View>
     );

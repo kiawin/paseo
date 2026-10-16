@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 import type { ImageAttachment } from "@/composer/types";
+import type { WorkspaceFileDragPayload } from "@/attachments/workspace-file-drag";
 
 export interface FileDropZoneProps {
   children: ReactNode;
@@ -35,6 +36,7 @@ export interface FileDropSink {
   /** Omitted by a sink that takes raw files instead of persisted image attachments. */
   onFiles?: (images: ImageAttachment[]) => void;
   onGenericFiles?: (items: DroppedItem[]) => void;
+  onWorkspaceFile?: (payload: WorkspaceFileDragPayload) => void;
   /**
    * Take dropped bytes as-is: folders are expanded into their files, each tagged with
    * `relativePath`, and raster images are not persisted as attachments. Everything

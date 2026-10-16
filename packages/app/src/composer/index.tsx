@@ -216,6 +216,10 @@ import { resolveClientSlashCommand, type ClientSlashCommand } from "@/client-sla
 import type { WorkspaceFileComposerAttachment } from "@/attachments/types";
 import { appendWorkspaceFileAttachment } from "@/attachments/workspace-file";
 import { useWorkspaceFileDrop } from "@/attachments/workspace-file-dnd";
+import {
+  resolveWorkspaceFileDrop,
+  type WorkspaceFileDragPayload,
+} from "@/attachments/workspace-file-drag";
 
 const composerImageAttachmentPersister: Pick<
   AttachmentPersister,
@@ -2457,9 +2461,18 @@ function ComposerContentImpl({
   // backdrop and rejects the drop atomically, instead of accepting a drop with no feedback.
   // A mode without attachments refuses files by any route, not only the button.
   const isDropDisabled = isSubmitLoadingVisible || !mode.showAttachments;
+  const handleNativeWorkspaceFileDrop = useCallback(
+    (payload: WorkspaceFileDragPayload) => {
+      if (!serverId || !workspaceId) return;
+      const attachment = resolveWorkspaceFileDrop({ payload, serverId, workspaceId });
+      if (attachment) handleWorkspaceFileDropped(attachment);
+    },
+    [handleWorkspaceFileDropped, serverId, workspaceId],
+  );
   useFileDrop(
     {
       onFiles: handleImagesDropped,
+      onWorkspaceFile: handleNativeWorkspaceFileDrop,
       onGenericFiles: handleGenericFilesDropped,
     },
     { disabled: isDropDisabled },
