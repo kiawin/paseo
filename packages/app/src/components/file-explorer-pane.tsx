@@ -104,7 +104,7 @@ import {
   showHiddenFilesAndRestoreExpandedDirectories,
   type ExplorerTreeRow,
 } from "@/file-explorer/tree";
-import { useWorkspaceFileDragSource } from "@/attachments/use-workspace-file-drag-source";
+import { useWorkspaceFileDragSource } from "@/desktop/attachments/use-workspace-file-drag-source";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { useToast } from "@/contexts/toast-context";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
@@ -358,6 +358,7 @@ function TreeRowItem({
     serverId,
     workspaceId,
     path: entry.path,
+    size: entry.size,
   });
 
   const handlePress = useCallback(() => {
