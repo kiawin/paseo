@@ -1,3 +1,4 @@
+import { WINDOW_CONTENT_DATASET } from "@/components/desktop/titlebar-drag-region";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -202,7 +203,7 @@ export function SplitPaneHost({
           </AdaptiveWorkspaceChrome>
         )}
 
-        <View style={styles.paneContent}>
+        <View style={styles.paneContent} dataSet={WINDOW_CONTENT_DATASET}>
           <WorkspacePanelHost
             paneId={paneId}
             tabs={paneTabs}
