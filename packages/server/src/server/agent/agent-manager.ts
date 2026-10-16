@@ -169,6 +169,7 @@ import {
   RewindOutcomeUnknownError,
   type RewindMode,
 } from "./rewind/rewind.js";
+import { buildSharedCheckoutInstructions, isMainGitCheckout } from "./shared-checkout.js";
 import {
   getNotificationOnlySourceAgentIds,
   parseAgentMessage,
@@ -178,8 +179,13 @@ import {
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
 import { DefaultProviderExecutableNotFoundError } from "./provider-launch-config.js";
 import { AgentMcpTokenRegistry } from "./mcp-token-registry.js";
-import { denyDaemonApprovalsForAgent, isPendingDaemonApproval, resolveDaemonApproval } from "./daemon-approvals.js";
 import {
+  denyDaemonApprovalsForAgent,
+  isPendingDaemonApproval,
+  resolveDaemonApproval,
+} from "./daemon-approvals.js";
+import {
+  hasInternalPaseoMcpServer,
   PASEO_MCP_SERVER_NAME,
   stripInternalPaseoMcpServer,
   withRuntimePaseoMcpServer,
@@ -3151,7 +3157,11 @@ export class AgentManager {
     const createOptions = this.buildCreateSessionOptions(options);
     const launchedOptions = this.launchOptionsFor({ client, own: storedConfig.providerOptions });
     try {
-      const session = await client.createSession(providerLaunchConfig, launchContext, createOptions);
+      const session = await client.createSession(
+        providerLaunchConfig,
+        launchContext,
+        createOptions,
+      );
       await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
       const agent = await this.registerSession(session, storedConfig, resolvedAgentId, {
         launchedOptions,
@@ -3334,14 +3344,14 @@ export class AgentManager {
 
     const launchEnv = record?.launchEnv;
     const workspaceId = resolveResumeWorkspaceId({ options, record });
-    const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
-      mergedConfig,
-      { purpose, env: launchEnv, workspaceId, resolveDefaultModel: !authoritativeConfig },
-    );
     const client = this.requireClient(handle.provider);
     await this.requireProviderAvailableForSession(handle.provider, {
       recheckIfUnavailable: true,
     });
+    const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
+      mergedConfig,
+      { purpose, env: launchEnv, workspaceId, resolveDefaultModel: !authoritativeConfig },
+    );
     this.paseoToolPolicies.set(resolvedAgentId, paseoToolPolicy);
     const { launchContext, paseoToolsDelivery } = await this.buildLaunchContext(
       resolvedAgentId,
@@ -3915,7 +3925,7 @@ export class AgentManager {
     const previousPaseoToolPolicy = this.paseoToolPolicies.get(agentId);
     const { storedConfig, launchConfig, paseoToolPolicy } = await this.prepareSessionConfig(
       targetConfig,
-      { env: source.launchEnv },
+      { env: source.launchEnv, workspaceId: source.workspaceId },
     );
 
     let targetSession: AgentSession | undefined;
@@ -8192,7 +8202,7 @@ export class AgentManager {
       this.assertAgentRegistrationActive(managed);
       return { ...managed };
     } catch (error) {
-      this.revokeMcpToken(agentId);
+      this.mcpTokenRegistry.revoke(agentId);
       if (registered) {
         await this.closeAgentRuntime(agentId).catch((cleanupError) => {
           this.logger.warn(
@@ -8515,7 +8525,7 @@ export class AgentManager {
     await this.timeline.settled({ agentId: agent.id });
     this.agents.delete(agent.id);
     this.timeline.forgetResidentSizes(agent.id);
-    if (!options?.keepMcpToken) this.revokeMcpToken(agent.id);
+    if (!options?.keepMcpToken) this.mcpTokenRegistry.revoke(agent.id);
     this.previousStatuses.delete(agent.id);
     if (agent.unsubscribeSession) {
       agent.unsubscribeSession();
@@ -10473,7 +10483,7 @@ export class AgentManager {
     const paseoToolPolicy = paseoToolsEnabled
       ? this.resolvePaseoToolPolicy(storedConfig.provider)
       : { enabled: false };
-    const launchConfig = this.applyDaemonAppendSystemPrompt(storedConfig);
+    const launchConfig = await this.applyDaemonAppendSystemPrompt(storedConfig, options.purpose);
     return { storedConfig, launchConfig, paseoToolPolicy };
   }
 
@@ -10541,15 +10551,23 @@ export class AgentManager {
     };
   }
 
-  private applyDaemonAppendSystemPrompt(config: AgentSessionConfig): AgentSessionConfig {
+  private async applyDaemonAppendSystemPrompt(
+    config: AgentSessionConfig,
+    purpose?: AgentResumePurpose,
+  ): Promise<AgentSessionConfig> {
     const daemonAppendSystemPrompt = this.appendSystemPrompt.trim();
+    const sharedCheckoutPrompt =
+      purpose !== "history" && (await isMainGitCheckout(config.cwd))
+        ? buildSharedCheckoutInstructions()
+        : "";
+    const prompt = [daemonAppendSystemPrompt, sharedCheckoutPrompt].filter(Boolean).join("\n\n");
     const next = { ...config };
     delete next.daemonAppendSystemPrompt;
 
-    return daemonAppendSystemPrompt
+    return prompt
       ? {
           ...next,
-          daemonAppendSystemPrompt,
+          daemonAppendSystemPrompt: prompt,
         }
       : next;
   }
