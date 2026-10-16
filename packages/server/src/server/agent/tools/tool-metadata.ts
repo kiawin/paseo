@@ -52,6 +52,8 @@ export const BUILTIN_TOOL_METADATA = {
   browser_scroll: { group: "browser", scope: "agent", permission: "workspace.write" },
   browser_resize: { group: "browser", scope: "agent", permission: "workspace.write" },
   browser_close_tab: { group: "browser", scope: "agent", permission: "workspace.write" },
+  browser_record_start: { group: "browser", scope: "agent", permission: "workspace.write" },
+  browser_record_stop: { group: "browser", scope: "agent", permission: "workspace.write" },
 
   // Orchestration (hosts, workspaces, agents, prompts, permissions, providers, scripts, terminals)
   list_hosts: { group: "orchestration", scope: "both", permission: "daemon.read" },
@@ -84,6 +86,13 @@ export const BUILTIN_TOOL_METADATA = {
   kill_terminal: { group: "orchestration", scope: "both", permission: "workspace.write" },
   capture_terminal: { group: "orchestration", scope: "both", permission: "workspace.read" },
   send_terminal_keys: { group: "orchestration", scope: "both", permission: "workspace.write" },
+  move_to_worktree: { group: "orchestration", scope: "agent", permission: "workspace.write" },
+  list_notes: { group: "orchestration", scope: "agent", permission: "workspace.read" },
+  read_note: { group: "orchestration", scope: "agent", permission: "workspace.read" },
+  search_notes: { group: "orchestration", scope: "agent", permission: "workspace.read" },
+  pin_note: { group: "orchestration", scope: "agent", permission: "workspace.write" },
+  write_note: { group: "orchestration", scope: "agent", permission: "workspace.write" },
+  patch_note: { group: "orchestration", scope: "agent", permission: "workspace.write" },
   publish_artifact: { group: "orchestration", scope: "both", permission: "workspace.write" },
 
   // Schedules & agent-scoped heartbeats
