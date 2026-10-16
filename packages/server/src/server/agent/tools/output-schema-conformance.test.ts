@@ -595,9 +595,15 @@ function createConformanceDeps(options?: {
       id === "term-1" ? (terminalRecord as unknown as TerminalSession) : undefined,
     createTerminal: async () => terminalRecord as unknown as TerminalSession,
     captureTerminal: async () => ({ lines: ["hello"], totalLines: 1 }),
+    isHumanInputOnly: () => false,
   } satisfies Pick<
     TerminalManager,
-    "listDirectories" | "getTerminals" | "getTerminal" | "createTerminal" | "captureTerminal"
+    | "listDirectories"
+    | "getTerminals"
+    | "getTerminal"
+    | "createTerminal"
+    | "captureTerminal"
+    | "isHumanInputOnly"
   > as unknown as TerminalManager;
 
   const scheduleService = {
