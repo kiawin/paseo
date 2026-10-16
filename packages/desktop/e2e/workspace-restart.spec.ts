@@ -127,7 +127,9 @@ function inspectChatDragExclusions(scroll: Element) {
   const headerRect = header.getBoundingClientRect();
   const headerY = headerRect.top + headerRect.height / 2;
   const content = scroll.firstElementChild;
-  if (!content) throw new Error("Expected chat content");
+  const windowContent = scroll.closest("[data-window-content]");
+  if (!content || !windowContent)
+    throw new Error("Expected chat content and its window content root");
   const contentRect = content.getBoundingClientRect();
   const chatX = (contentRect.left + contentRect.right) / 2;
   const tabRow = [...document.querySelectorAll('[data-testid="workspace-tabs-row"]')].find(
@@ -153,6 +155,7 @@ function inspectChatDragExclusions(scroll: Element) {
   return {
     contentCrossesHeader: contentRect.top < headerY && contentRect.bottom > headerY,
     contentCrossesTabRow: contentRect.top < tabY && contentRect.bottom > tabY,
+    windowContentRegion: getComputedStyle(windowContent).getPropertyValue("-webkit-app-region"),
     exclusions: exclusions.length,
   };
 }
@@ -187,11 +190,13 @@ test("scrolled chat does not exclude the workspace titlebar from dragging", asyn
       await scrollAgentChatToBottom(page);
       // Electron can subtract no-drag rectangles outside a scroll viewport's clip.
       // Check the offending geometry, rather than DOM hit testing or a specific row style.
+      // Ordinary window content stays outside Electron's explicit drag/no-drag regions.
       await expect
         .poll(() => chat.evaluate(inspectChatDragExclusions))
         .toEqual({
           contentCrossesHeader: true,
           contentCrossesTabRow: true,
+          windowContentRegion: "none",
           exclusions: 0,
         });
     }
@@ -218,19 +223,35 @@ test("scrolled chat does not exclude the workspace titlebar from dragging", asyn
     await page.keyboard.press("Meta+f");
     const find = page.getByRole("textbox", { name: "Find in pane", exact: true });
     await expect(find).toBeFocused();
+    // Find and its controls sit inside the pane's window-content root and remain interactive.
+    await expect(find).toHaveCSS("-webkit-app-region", "none");
     await find.fill("Paragraph 40:");
     await expect(page.getByRole("status", { name: "Find matches" })).toHaveText("1 of 1");
+    for (const name of ["Next match", "Previous match", "Close Find"]) {
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCSS(
+        "-webkit-app-region",
+        "none",
+      );
+    }
     await page.getByRole("button", { name: "Close Find", exact: true }).click();
     await expect(find).toBeHidden();
-    // Closing Find returns keyboard scrolling to the chat viewport, which emits no window region.
     await expect
-      .poll(() => chat.evaluate((scroll) => document.activeElement === scroll))
-      .toBe(true);
+      .poll(() =>
+        chat.evaluate((scroll) => ({
+          focusReturned: document.activeElement?.contains(scroll),
+          tabindex: document.activeElement?.getAttribute("tabindex"),
+          appRegion: getComputedStyle(document.activeElement!).getPropertyValue(
+            "-webkit-app-region",
+          ),
+        })),
+      )
+      .toEqual({ focusReturned: true, tabindex: "-1", appRegion: "none" });
     await expect
       .poll(() => chat.evaluate(inspectChatDragExclusions))
       .toEqual({
         contentCrossesHeader: true,
         contentCrossesTabRow: true,
+        windowContentRegion: "none",
         exclusions: 0,
       });
     await page.screenshot({ path: testInfo.outputPath("scrolled-chat-titlebar.png") });
