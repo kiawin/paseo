@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, type MutableRefObject, type ReactNode 
 import { View } from "react-native";
 import type { GestureType } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
+import { WINDOW_CONTENT_DATASET } from "@/components/desktop/titlebar-drag-region";
 import {
   SidebarListScroll,
   useSidebarListBottomInsets,
@@ -104,7 +105,7 @@ export function SidebarWorkspaceList({
 
   return (
     <SidebarWorkspaceSwitchProvider>
-      <View style={styles.container}>
+      <View style={styles.container} dataSet={WINDOW_CONTENT_DATASET}>
         <View style={styles.listArea}>
           <SidebarListScroll
             leading={leading}
