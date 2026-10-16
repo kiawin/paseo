@@ -29,7 +29,13 @@ import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles"
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { hasActiveTextSelection } from "@/utils/text-selection";
-import { ChevronDown, Eye, EyeOff, FilePlus, Folder, FolderPlus, RotateCw } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import Eye from "lucide-react-native/icons/eye";
+import EyeOff from "lucide-react-native/icons/eye-off";
+import FilePlus from "lucide-react-native/icons/file-plus";
+import Folder from "lucide-react-native/icons/folder";
+import FolderPlus from "lucide-react-native/icons/folder-plus";
+import RotateCw from "lucide-react-native/icons/rotate-cw";
 import { MaterialFileIcon } from "@/components/material-file-icon";
 import {
   TreeChevron,
@@ -96,7 +102,7 @@ import {
   showHiddenFilesAndRestoreExpandedDirectories,
   type ExplorerTreeRow,
 } from "@/file-explorer/tree";
-import { useWorkspaceFileDragSource } from "@/attachments/use-workspace-file-drag-source";
+import { useWorkspaceFileDragSource } from "@/desktop/attachments/use-workspace-file-drag-source";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { useToast } from "@/contexts/toast-context";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
@@ -350,6 +356,7 @@ function TreeRowItem({
     serverId,
     workspaceId,
     path: entry.path,
+    size: entry.size,
   });
 
   const handlePress = useCallback(() => {
