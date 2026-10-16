@@ -4,6 +4,10 @@ import { StyleSheet } from "react-native-unistyles";
 import { useSidebarSurfaceStyles } from "@/components/sidebar-surface";
 import { RetainedPanel } from "@/components/retained-panel";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
+import {
+  TitlebarDragRegion,
+  WINDOW_CONTENT_DATASET,
+} from "@/components/desktop/titlebar-drag-region";
 import { WorkspacePanelHost } from "@/screens/workspace/pane-host";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
 import { WorkspaceTabs } from "@/screens/workspace/tabs";
@@ -49,6 +53,7 @@ export function ExplorerSidebarDock({
         <View style={[styles.dock, surfaceStyles.base]} testID="workspace-explorer-sidebar">
           <TitlebarDragSurface style={styles.tabRailDragSurface}>
             <WindowChromeSafeArea placement="inline" style={[styles.tabRail, surfaceStyles.base]}>
+              <TitlebarDragRegion />
               <View style={styles.tabRow}>
                 <WorkspaceTabs
                   host="explorer"
@@ -65,7 +70,7 @@ export function ExplorerSidebarDock({
               <View pointerEvents="none" style={styles.tabRailDivider} />
             </WindowChromeSafeArea>
           </TitlebarDragSurface>
-          <View style={[styles.content, surfaceStyles.base]}>
+          <View style={[styles.content, surfaceStyles.base]} dataSet={WINDOW_CONTENT_DATASET}>
             <WorkspacePanelHost
               paneId={pane.id}
               tabs={tabs}
