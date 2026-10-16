@@ -91,6 +91,7 @@ import { PieCircleIcon } from "@/components/icons/pie-circle-icon";
 import { WaitingRingIcon } from "@/components/status-ring/waiting";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
+import { WINDOW_CONTENT_DATASET } from "@/components/desktop/titlebar-drag-region";
 
 // Themed icon wrappers
 const mutedGroupIconProps = densityIconProps("sm", (theme) => ({
@@ -389,7 +390,7 @@ export function SidebarStatusWorkspaceList({
   );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} dataSet={WINDOW_CONTENT_DATASET}>
       <SidebarListScroll testID="sidebar-status-list-scroll">{content}</SidebarListScroll>
     </View>
   );

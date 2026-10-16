@@ -40,6 +40,7 @@ import {
   type WindowChromeCorners,
 } from "@/utils/desktop-window";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
+import { WINDOW_CONTENT_DATASET } from "@/components/desktop/titlebar-drag-region";
 import { type TabDropPreview } from "@/components/split-container-tab-drop-preview";
 import { SplitDropZone, type SplitDropZoneHover } from "@/components/split-drop-zone";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
@@ -857,7 +858,7 @@ const SplitPaneView = memo(function SplitPaneView({
           </WindowChromeRegion>
         </AdaptiveWorkspaceChrome>
 
-        <View style={styles.paneContent}>
+        <View style={styles.paneContent} dataSet={WINDOW_CONTENT_DATASET}>
           <WorkspacePanelHost
             paneId={pane.id}
             tabs={paneTabs}
