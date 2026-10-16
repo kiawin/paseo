@@ -185,6 +185,13 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 :::
 
+:::entry[`move_to_worktree` — 在工作树中继续 {#move_to_worktree}]
+**作用域**：`agent` · **分组**：`orchestration` · **权限**：`workspace.write`
+
+从当前分支创建工作树，并将任务和对话交给其中的新 Agent。请提供 `branchName` 和 `task`。设置 `carryChanges: true` 可复制未提交的已跟踪和未跟踪更改，也可用 `title` 指定工作区名称。
+
+:::
+
 :::entry[`send_agent_prompt` — 向 Agent 发送提示词 {#send_agent_prompt}]
 **作用域**：`both` · **分组**：`orchestration` · **权限**：`workspace.write`
 
