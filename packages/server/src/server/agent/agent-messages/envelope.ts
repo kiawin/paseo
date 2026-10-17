@@ -23,18 +23,28 @@ const agentNotificationSourceSchema = z.object({
   agentId: agentIdSchema,
   serverId: z.string().min(1).optional(),
   title: z.string().min(1).optional(),
-  event: z.enum(["finished", "errored", "permission-required", "closed"]),
+  // "message" reports a child that ended its turn but has not finished its work.
+  event: z.enum(["message", "finished", "errored", "permission-required", "closed"]),
+});
+const forgeEventSourceSchema = z.object({
+  // Sent by a daemon-side watcher, not an agent: agentId names the watcher.
+  kind: z.literal("forge-event"),
+  agentId: agentIdSchema,
+  serverId: z.string().min(1).optional(),
+  title: z.string().min(1).optional(),
 });
 /** Senders a delivery names. A schedule fire is marked by the schedule module alone. */
 export const agentPromptSourceSchema = z.discriminatedUnion("kind", [
   changeRequestSourceSchema,
   agentMessageSourceSchema,
   agentNotificationSourceSchema,
+  forgeEventSourceSchema,
 ]);
 const markedSourceSchema = z.discriminatedUnion("kind", [
   changeRequestSourceSchema,
   agentMessageSourceSchema,
   agentNotificationSourceSchema,
+  forgeEventSourceSchema,
   z.object({ kind: z.literal("schedule") }),
 ]);
 export type AgentPromptSource = z.infer<typeof agentPromptSourceSchema>;
