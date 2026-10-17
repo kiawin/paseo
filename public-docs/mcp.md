@@ -113,14 +113,24 @@ Paseo agents receive finish, error, and permission notifications by default; set
 | Tool                | Function                                                                                                                                                                                                                                                                                                                                            |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `create_workspace`  | Create a local or worktree-isolated workspace, optionally with initial `metadata`. Worktrees can branch off, check out a branch, or a PR. `background: true` hides it from default lists and the sidebar while preserving history and access by ID. Omission inherits the calling agent’s workspace setting, or defaults to false without a caller. |
-| `move_to_worktree`  | Agent-scoped. Branch off the current checkout into a new worktree workspace, optionally copy uncommitted changes, and hand the task and conversation to a new agent there. The shared checkout is left unchanged.                                                                                               |
+| `move_to_worktree`  | Agent-scoped. Branch off the current checkout into a new worktree workspace, optionally copy uncommitted changes, and hand the task and conversation to a new agent there. The shared checkout is left unchanged.                                                                                                                                   |
 | `list_workspaces`   | List active workspaces with their directories, isolation, and `metadata`. Use `includeBackground: true` to include background workspaces.                                                                                                                                                                                                           |
 | `update_workspace`  | Update the current or specified workspace's `title` (`null` clears it) and/or structured `metadata` (top-level keys replace; `null` removes a key).                                                                                                                                                                                                 |
 | `rename_workspace`  | Change the user-visible name of the current or specified workspace.                                                                                                                                                                                                                                                                                 |
 | `archive_workspace` | Archive a workspace and the sessions it owns.                                                                                                                                                                                                                                                                                                       |
+
 For worktree isolation, `create_workspace` accepts the same useful choices as the app: branch off from a base, check out an existing branch, or check out a pull request. The worktree remains an implementation detail of the workspace lifecycle.
 
 Workspace `metadata` stores arbitrary JSON values under string keys and persists across daemon restarts. Common keys include `issues` (an array of issue URLs or references) and `body`, `summary`, or `notes`, alongside any custom keys your workflow needs. Pass `null` for a key in `update_workspace` to remove it.
+
+### Pull requests
+
+| Tool                   | Function                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `watch_pull_request`   | Agent-scoped. Turn on auto-fix for the open PR on your branch (GitHub or GitLab): Paseo prompts you when CI fails, the PR conflicts with its base, or, on GitHub, a reviewer with repo access comments. |
+| `unwatch_pull_request` | Agent-scoped. Turn auto-fix off for your PR.                                                                                                                                                            |
+
+End every comment you post on the PR with `<!-- paseo-autofix -->` so it doesn't wake you. See [Pull requests](/docs/pull-requests) for limits and the review features.
 
 ### Workspace scripts
 
