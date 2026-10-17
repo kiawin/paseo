@@ -8,28 +8,32 @@ import type {
 } from "../agent-sdk-types.js";
 
 const agentIdSchema = z.string().min(1);
-const changeRequestSourceSchema = z.object({
-  kind: z.literal("change-request-update"),
-  url: z.url({ protocol: /^https?$/ }),
-});
-const agentMessageSourceSchema = z.object({
-  kind: z.literal("agent-message"),
-  agentId: agentIdSchema,
-  serverId: z.string().min(1).optional(),
-  title: z.string().min(1).optional(),
-});
-const agentNotificationSourceSchema = z.object({
-  kind: z.literal("agent-notification"),
-  agentId: agentIdSchema,
-  serverId: z.string().min(1).optional(),
-  title: z.string().min(1).optional(),
-  event: z.enum(["finished", "errored", "permission-required", "closed"]),
-});
-/** Senders a delivery names. A schedule fire is marked by the schedule module alone. */
-const promptSourceSchema = z.discriminatedUnion("kind", [
-  changeRequestSourceSchema,
-  agentMessageSourceSchema,
-  agentNotificationSourceSchema,
+const sourceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("change-request-update"),
+    url: z.url({ protocol: /^https?$/ }),
+  }),
+  z.object({
+    kind: z.literal("agent-message"),
+    agentId: agentIdSchema,
+    serverId: z.string().min(1).optional(),
+    title: z.string().min(1).optional(),
+  }),
+  z.object({
+    kind: z.literal("agent-notification"),
+    agentId: agentIdSchema,
+    serverId: z.string().min(1).optional(),
+    title: z.string().min(1).optional(),
+    // "message" reports a child that ended its turn but has not finished its work.
+    event: z.enum(["message", "finished", "errored", "permission-required", "closed"]),
+  }),
+  z.object({
+    // Sent by a daemon-side watcher, not an agent: agentId names the watcher.
+    kind: z.literal("forge-event"),
+    agentId: agentIdSchema,
+    serverId: z.string().min(1).optional(),
+    title: z.string().min(1).optional(),
+  }),
 ]);
 const markedSourceSchema = z.discriminatedUnion("kind", [
   changeRequestSourceSchema,

@@ -108,6 +108,15 @@ Paseo Agent 默认会收到完成、错误和权限通知；设置 `notifyOnFini
 
 工作区的 `metadata` 在字符串键下存储任意 JSON 值，并在 daemon 重启后保留。常见键包括 `issues`（issue URL 或引用数组）以及 `body`、`summary` 或 `notes`，也可以添加工作流所需的任意自定义键。在 `update_workspace` 中将某个键设为 `null` 即可移除它。
 
+### 拉取请求 {#pull-requests}
+
+| 工具                   | 功能                                                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `watch_pull_request`   | 作用于 Agent 自身。为你分支上未关闭的 PR 开启自动修复（GitHub 或 GitLab）：CI 失败、PR 与基础分支冲突，或在 GitHub 上有仓库访问权限的审查者发表评论时，Paseo 会给你发送提示词。 |
+| `unwatch_pull_request` | 作用于 Agent 自身。为你的 PR 关闭自动修复。                                                                                                                                     |
+
+你在 PR 上发表的每条评论都要以 `<!-- paseo-autofix -->` 结尾，这样它不会唤醒你自己。限制和审查功能见[拉取请求](/docs/pull-requests)。
+
 ### 工作区脚本 {#workspace-scripts}
 
 这些工具管理在工作区的 `paseo.json` 中配置的脚本。每个工具都需要显式的 `workspaceId`；启动和停止还需要已配置的 `scriptName`。
