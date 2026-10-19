@@ -136,7 +136,9 @@ export function useAgentProfilePicker(
           modelId: resolved.modelId,
           modeId: resolved.modeId,
           thinkingOptionId: resolved.thinkingOptionId,
-          ...(Object.keys(resolved.options).length > 0 ? { options: resolved.options } : {}),
+          ...(Object.keys(resolved.featureValues).length > 0
+            ? { options: resolved.featureValues }
+            : {}),
         }),
       ).catch((error) => {
         console.warn("[useAgentProfilePicker] persist profile selection failed", error);
@@ -180,6 +182,10 @@ export function useAgentProfilePicker(
       if (!client) {
         return;
       }
+      if (reconciled.instructions) {
+        // A system prompt is creation-only, so a running agent keeps its own.
+        toast.show(t("modelSelector.profileInstructionsNotApplied", { name: reconciled.name }));
+      }
       void client
         .applyAgentConfig(
           target.agentId,
@@ -192,7 +198,7 @@ export function useAgentProfilePicker(
           toast.error(toErrorMessage(error));
         });
     },
-    [applicableProfiles, client, persistSelection, target, toast],
+    [applicableProfiles, client, persistSelection, t, target, toast],
   );
 
   return useMemo(
