@@ -120,6 +120,7 @@ There is no `profile` parameter on `create_agent`. Materialize the selected prof
 - copy `thinkingOptionId` to `settings.thinkingOptionId`
 - copy `systemPrompt` to `settings.systemPrompt`
 - copy `options` to `settings.features`
+- start `initialPrompt` with `instructions`, then the task
 
 Omit absent values. Do not remember a selected profile or infer drift later; a profile is only launch configuration.
 

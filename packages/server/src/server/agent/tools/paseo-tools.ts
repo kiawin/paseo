@@ -2772,7 +2772,7 @@ function createToolCatalog(
       title: "Send agent prompt",
       description:
         scope === "agent"
-          ? "Send a message to another agent. The response returns at once. Its guidance says whether the message steers the running turn, waits for it to end, or interrupts it, and how to deliver a waiting message now. By default activeTurnBehavior is steer (or queue if the provider cannot steer); pass queue to wait for turn end. The recipient reads your messages in the order you sent them. A steer the recipient has not read is lost if its turn stops or is interrupted, along with the agent-queued messages it carried. Completion reports include the target’s last response by default. Paseo supplies caller identity."
+          ? "Send a message to another agent. The response returns at once. Its guidance says whether the message waits for the running turn to end, joins it, or interrupts it, and how to deliver a waiting message now. Leave activeTurnBehavior out unless the message cannot wait. The recipient reads your messages in the order you sent them. A steer the recipient has not read is lost if its turn stops or is interrupted, along with the messages it carried. Completion reports include the target’s last response by default. Paseo supplies caller identity."
           : "Send a prompt to an agent. With activeTurnBehavior queue, ordinary prompts wait for a running turn to end. Some provider commands can run alongside an active turn. The default is interrupt.",
       inputSchema: sendAgentPromptInputSchema,
       outputSchema: {
@@ -2786,12 +2786,19 @@ function createToolCatalog(
       },
     },
     async (
-      { agentId: requestedAgentId, prompt, sessionMode, notifyOnFinish = Boolean(callerAgentId), activeTurnBehavior },
+      {
+        agentId: requestedAgentId,
+        prompt,
+        sessionMode,
+        notifyOnFinish = Boolean(callerAgentId),
+        activeTurnBehavior,
+      },
       context,
     ) => {
       const agentId = await resolveToolAgentId(requestedAgentId);
       const useQueue = Boolean(callerAgentId) || activeTurnBehavior === "queue";
       if (useQueue) await assertQueueRecipientExists(agentId);
+      await callerPolicy.assertSelfWithinCeiling({ agentId, modeId: sessionMode });
       await resolveSendAgentPromptTarget({
         agentManager,
         agentId,
@@ -2799,14 +2806,11 @@ function createToolCatalog(
         sessionMode,
         activeTurnBehavior,
         agentStorage,
-        resolveCallerAgent,
+        resolveCallerAgent: () => getReachabilityCallerAgent(agentManager, callerAgentId),
         daemonConfigStore,
         logger: childLogger,
         signal: context.signal,
       });
-      if (sessionMode !== undefined) {
-        await callerPolicy.assertSelfWithinCeiling({ agentId, modeId: sessionMode });
-      }
       const notifying = Boolean(callerAgentId && notifyOnFinish);
       // Named before it is queued, so the subscription can follow this message across restarts.
       const messageId = callerAgentId ? randomUUID() : undefined;
@@ -2861,11 +2865,13 @@ function createToolCatalog(
               ? {
                   kind: "agent-message",
                   agentId: callerAgentId,
-                  title: resolveCallerAgent()?.config.title ?? undefined,
+                  title:
+                    getReachabilityCallerAgent(agentManager, callerAgentId)?.config.title ??
+                    undefined,
                 }
               : undefined,
             sessionMode,
-            activeTurnBehavior: activeTurnBehavior ?? "steer",
+            activeTurnBehavior,
             onDispatch: confirmDispatch,
           })
           .catch((error) => {
@@ -4461,10 +4467,11 @@ function createToolCatalog(
         "kinds of work. Read each profile's `notes` to pick the one that fits the task you're " +
         "delegating, then copy its `provider`, `model`, `modeId`, `thinkingOptionId`, " +
         "`systemPrompt` (as `settings.systemPrompt`), and `options` (as `settings.features`) " +
-        "into create_agent (there is no `profile` parameter). " +
-        "Returns an empty list if none are configured. When host usage reporting is enabled, " +
-        "usage is keyed by report ID and matching profiles reference it in usageReportIds. " +
-        "Factor usage, exhaustion, reset times and staleness into profile choice alongside notes.",
+        "into create_agent (there is no `profile` parameter). `featureValues` is a compatibility " +
+        "form of provider options. When the profile has `instructions`, start `initialPrompt` with " +
+        "them. Returns an empty list if none are configured. When host usage reporting is enabled, " +
+        "usage is keyed by report ID and matching profiles reference it in usageReportIds. Factor " +
+        "usage, exhaustion, reset times and staleness into profile choice alongside notes.",
       inputSchema: {},
       outputSchema: {
         usage: z.record(z.string(), CompactUsageReportSchema).optional(),
