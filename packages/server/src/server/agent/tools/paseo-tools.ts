@@ -2831,7 +2831,7 @@ function createToolCatalog(
       title: "Send agent prompt",
       description:
         scope === "agent"
-          ? "Send a message to another agent. The response returns at once without changing your subscriptions and reports `subscribed: true | false`. Its guidance says whether the message steers the running turn, waits for it to end, or interrupts it, and whether you will be notified automatically (call subscribe_agent if you are not subscribed and want lifecycle updates). By default activeTurnBehavior is steer (or queue if the provider cannot steer); pass queue to wait for turn end. The recipient reads your messages in the order you sent them. Paseo supplies caller identity."
+          ? "Send a message to another agent. The response returns at once without changing your subscriptions and reports whether you are subscribed. Call subscribe_agent for lifecycle updates. Its guidance says whether the message waits for the running turn to end, joins it, or interrupts it, and how to deliver a waiting message now. Leave activeTurnBehavior out unless the message cannot wait. The recipient reads your messages in the order you sent them. A steer the recipient has not read is lost if its turn stops or is interrupted, along with the messages it carried. Paseo supplies caller identity."
           : "Send a prompt to an agent. With activeTurnBehavior queue, ordinary prompts wait for a running turn to end. Some provider commands can run alongside an active turn. The default is interrupt.",
       inputSchema: sendAgentPromptInputSchema,
       outputSchema: {
@@ -2849,6 +2849,7 @@ function createToolCatalog(
       const agentId = await resolveToolAgentId(requestedAgentId);
       const useQueue = Boolean(callerAgentId) || activeTurnBehavior === "queue";
       if (useQueue) await assertQueueRecipientExists(agentId);
+      await callerPolicy.assertSelfWithinCeiling({ agentId, modeId: sessionMode });
       await resolveSendAgentPromptTarget({
         agentManager,
         agentId,
@@ -2856,7 +2857,7 @@ function createToolCatalog(
         sessionMode,
         activeTurnBehavior,
         agentStorage,
-        resolveCallerAgent,
+        resolveCallerAgent: () => getReachabilityCallerAgent(agentManager, callerAgentId),
         daemonConfigStore,
         logger: childLogger,
         signal: context.signal,
@@ -2899,11 +2900,13 @@ function createToolCatalog(
             ? {
                 kind: "agent-message",
                 agentId: callerAgentId,
-                title: resolveCallerAgent()?.config.title ?? undefined,
+                title:
+                  getReachabilityCallerAgent(agentManager, callerAgentId)?.config.title ??
+                  undefined,
               }
             : undefined,
           sessionMode,
-          activeTurnBehavior: activeTurnBehavior ?? "steer",
+          activeTurnBehavior,
         });
         return formatQueuedResponse(receipt);
       }
@@ -4768,10 +4771,11 @@ function createToolCatalog(
         "kinds of work. Read each profile's `notes` to pick the one that fits the task you're " +
         "delegating, then copy its `provider`, `model`, `modeId`, `thinkingOptionId`, " +
         "`systemPrompt` (as `settings.systemPrompt`), and `options` (as `settings.features`) " +
-        "into create_agent (there is no `profile` parameter). " +
-        "Returns an empty list if none are configured. When host usage reporting is enabled, " +
-        "usage is keyed by report ID and matching profiles reference it in usageReportIds. " +
-        "Factor usage, exhaustion, reset times and staleness into profile choice alongside notes.",
+        "into create_agent (there is no `profile` parameter). `featureValues` is a compatibility " +
+        "form of provider options. When the profile has `instructions`, start `initialPrompt` with " +
+        "them. Returns an empty list if none are configured. When host usage reporting is enabled, " +
+        "usage is keyed by report ID and matching profiles reference it in usageReportIds. Factor " +
+        "usage, exhaustion, reset times and staleness into profile choice alongside notes.",
       inputSchema: {},
       outputSchema: {
         usage: z.record(z.string(), CompactUsageReportSchema).optional(),

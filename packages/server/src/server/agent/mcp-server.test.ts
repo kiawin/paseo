@@ -1062,8 +1062,11 @@ describe("bundled Paseo skill", () => {
       const tool = tools.find((entry) => entry.name === "list_profiles")!;
       // The description names the fields to copy between "copy its" and "into create_agent".
       const copyClause = tool.description!.split("copy its")[1]!.split("into create_agent")[0]!;
-      const advertised = [...fieldNames(copyClause)];
-      expect([...fieldNames(bullets)].sort()).toEqual(advertised.sort());
+      const instructionsClause =
+        "When the profile has `instructions`, start `initialPrompt` with them.";
+      expect(tool.description).toContain(instructionsClause);
+      const advertised = fieldNames(`${copyClause} ${instructionsClause}`);
+      expect([...fieldNames(bullets)].sort()).toEqual([...advertised].sort());
       // Every `settings.X` destination must be a setting create_agent accepts.
       const createAgent = tools.find((entry) => entry.name === "create_agent")!;
       const settingsSchema = (
@@ -1077,6 +1080,7 @@ describe("bundled Paseo skill", () => {
       const mappings = bullets.split(/\r?\n/);
       expect(mappings).toContain("- copy `systemPrompt` to `settings.systemPrompt`");
       expect(mappings).toContain("- copy `options` to `settings.features`");
+      expect(mappings).toContain("- start `initialPrompt` with `instructions`, then the task");
       for (const destination of destinations) expect(accepted).toContain(destination);
     } finally {
       await client.close();
