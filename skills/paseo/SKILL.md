@@ -138,6 +138,8 @@ There is no `profile` parameter on `create_agent`. Materialize the selected prof
 - copy `systemPrompt` to `settings.systemPrompt`
 - copy `options` to `settings.features`
 
+- start `initialPrompt` with `instructions`, then the task
+
 Omit absent values. Do not remember a selected profile or infer drift later; a profile is only launch configuration.
 
 If no profile fits, or no profiles are configured, use the provider discovery tools below rather than guessing. Tell the user when you fall back because no configured profile fits.

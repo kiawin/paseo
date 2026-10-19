@@ -47,14 +47,15 @@ Returns the host's saved agent profiles (`profiles`) with notes and launch setti
 
 `create_agent` has no `profile` parameter. Copy values from the selected profile into `create_agent` (call `list_models` first if the profile omits `model`):
 
-| Profile field                   | `create_agent` field                    |
-| ------------------------------- | --------------------------------------- |
-| `provider` and optional `model` | `provider` as `provider/model`          |
-| `modeId`                        | `settings.modeId`                       |
-| `thinkingOptionId`              | `settings.thinkingOptionId`             |
-| `systemPrompt`                  | `settings.systemPrompt`                 |
-| `options`                       | `settings.features`                     |
-| `notes`                         | Selection guidance for the orchestrator |
+| Profile field                   | `create_agent` field                                             |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `provider` and optional `model` | `provider` as `provider/model`                                   |
+| `modeId`                        | `settings.modeId`                                                |
+| `thinkingOptionId`              | `settings.thinkingOptionId`                                      |
+| `systemPrompt`                  | `settings.systemPrompt`                                          |
+| `options`                       | `settings.features`                                              |
+| `notes`                         | Selection guidance for the orchestrator                          |
+| `instructions`                  | Start `initialPrompt` with the instructions, then give the task. |
 
 :::
 
