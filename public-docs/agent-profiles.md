@@ -11,6 +11,7 @@ category: Features
 Save the settings you use together as a named agent profile. Choose **UI work**, **Planning**, or **Review** when starting an agent session instead of selecting a provider, model, thinking level, and mode each time.
 
 - **For you:** one selection applies the saved provider, model, mode, thinking level, feature options, and optional system prompt.
+- **For the agent you start:** profile instructions are added to its system prompt.
 - **For an orchestrating agent:** **When to use** notes explain when to pick those settings for delegated subagents.
 
 ## Create an agent profile
@@ -20,7 +21,8 @@ Save the settings you use together as a named agent profile. Choose **UI work**,
 3. Choose a [provider](/docs/providers), model, mode, thinking level, and any available feature options.
 4. Optionally add a **System prompt** to guide new agent sessions launched from this profile.
 5. Fill in **When to use** with the kind of work this profile should handle.
-6. Select **Save**.
+6. Optionally fill in **Instructions** with what every agent started from this profile should follow.
+7. Select **Save**.
 
 Agent profiles are stored on that host under `daemon.agentProfiles`. Available settings depend on the provider and model you choose.
 
@@ -31,6 +33,16 @@ When creating an agent session, open the model picker and select a saved entry u
 The **System prompt** applies to new agent sessions only. Paseo ignores it when you apply an agent profile to a session that is already running.
 
 Applying an agent profile writes its values and does not bind the session to that profile. Editing a saved agent profile affects future selections only and does not change running agent sessions.
+
+## Start agents with instructions
+
+**Instructions** are written for the agent you start, where **When to use** is written for the agent choosing a profile. When you select a profile with instructions for a new agent, the composer shows a **{profile} instructions** pill, and the instructions go into the new agent's system prompt when you send your first message. Select the pill to drop them.
+
+The instructions stay with the draft when you change its model or mode afterwards. Selecting another profile replaces them, or removes them if that profile has none.
+
+A system prompt is set only when an agent starts. Selecting a profile for a running agent applies its settings and leaves the agent's instructions unchanged. Pull request reviewers started from a profile also get its instructions.
+
+Use the host's **System prompt** under **Settings → your host → Orchestration** for text every agent on the host should get.
 
 ## Guide delegation with notes {#guide-delegation-with-notes}
 

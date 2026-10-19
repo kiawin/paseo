@@ -2874,6 +2874,7 @@ function createToolCatalog(
       const agentId = await resolveToolAgentId(requestedAgentId);
       const useQueue = Boolean(callerAgentId) || activeTurnBehavior === "queue";
       if (useQueue) await assertQueueRecipientExists(agentId);
+      await callerPolicy.assertSelfWithinCeiling({ agentId, modeId: sessionMode });
       await resolveSendAgentPromptTarget({
         agentManager,
         agentId,
@@ -2881,7 +2882,7 @@ function createToolCatalog(
         sessionMode,
         activeTurnBehavior,
         agentStorage,
-        resolveCallerAgent,
+        resolveCallerAgent: () => getReachabilityCallerAgent(agentManager, callerAgentId),
         daemonConfigStore,
         logger: childLogger,
         signal: context.signal,
@@ -2929,7 +2930,7 @@ function createToolCatalog(
               }
             : undefined,
           sessionMode,
-          activeTurnBehavior: activeTurnBehavior ?? "steer",
+          activeTurnBehavior,
         });
         return formatReceiptResponse(receipt);
       }
@@ -4776,6 +4777,7 @@ function createToolCatalog(
         "`provider` and `model` combined as `provider/model` go to `provider`, `modeId` to " +
         "`settings.modeId`, `thinkingOptionId` to `settings.thinkingOptionId`, `systemPrompt` " +
         "to `settings.systemPrompt`, and `options` to `settings.features`. " +
+        "When the profile has `instructions`, start `initialPrompt` with them. " +
         "Returns an empty list if none are configured. When host usage reporting is enabled, " +
         "usage is keyed by report ID and matching profiles reference it in usageReportIds. " +
         "Factor usage, exhaustion, reset times and staleness into profile choice alongside notes.",
