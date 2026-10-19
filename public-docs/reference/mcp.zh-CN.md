@@ -47,14 +47,15 @@ Paseo 全部 71 个内置工具的完整参考，分为两个作用域：
 
 `create_agent` 不接受 `profile` 参数。请将选定配置方案的值复制到 `create_agent`（若配置方案未指定 `model`，先调用 `list_models`）：
 
-| 配置方案字段              | `create_agent` 字段                     |
-| ------------------------- | --------------------------------------- |
-| `provider` 与可选 `model` | 组合为 `provider/model` 填入 `provider` |
-| `modeId`                  | `settings.modeId`                       |
-| `thinkingOptionId`        | `settings.thinkingOptionId`             |
-| `systemPrompt`            | `settings.systemPrompt`                 |
-| `options`                 | `settings.features`                     |
-| `notes`                   | 供编排 Agent 选择方案的指引             |
+| 配置方案字段              | `create_agent` 字段                           |
+| ------------------------- | --------------------------------------------- |
+| `provider` 与可选 `model` | 组合为 `provider/model` 填入 `provider`       |
+| `modeId`                  | `settings.modeId`                             |
+| `thinkingOptionId`        | `settings.thinkingOptionId`                   |
+| `systemPrompt`            | `settings.systemPrompt`                       |
+| `options`                 | `settings.features`                           |
+| `notes`                   | 供编排 Agent 选择方案的指引                   |
+| `instructions`            | 先在 `initialPrompt` 中写入指令，再说明任务。 |
 
 :::
 

@@ -1142,6 +1142,13 @@ describe("bundled Paseo skill", () => {
       ).settings;
       const accepted = Object.keys(settingsSchema?.properties ?? {});
       const destinations = [...bullets.matchAll(/`settings\.([a-zA-Z]+)`/g)].map((m) => m[1]!);
+      const mappings = skill.split(/\r?\n/);
+      expect(mappings).toContain("- copy `systemPrompt` to `settings.systemPrompt`");
+      expect(mappings).toContain("- copy `options` to `settings.features`");
+      expect(mappings).toContain("- start `initialPrompt` with `instructions`, then the task");
+      expect(tool.description).toContain(
+        "When the profile has `instructions`, start `initialPrompt` with them.",
+      );
       for (const destination of destinations) expect(accepted).toContain(destination);
     } finally {
       await client.close();
