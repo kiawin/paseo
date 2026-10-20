@@ -70,6 +70,11 @@ function mockFetch(handlers: Map<string, () => Response>): typeof fetch {
   }) as unknown as typeof fetch;
 }
 
+// Stands in for the `security` CLI so Keychain lookups run on any platform.
+function keychainWith(token: string | null) {
+  return vi.fn(async (_service: string) => token);
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -275,6 +280,56 @@ describe("cursor usage source", () => {
     expect(cursor.status).toBe("available");
   });
 
+  it("falls back to cursor-agent's Keychain login on macOS when no file store holds one", async () => {
+    const keychain = keychainWith("cursor_keychain_jwt");
+    const accounts = await discover({ platform: "darwin", readKeychain: keychain });
+    expect(accounts).toEqual([
+      {
+        key: expect.stringMatching(/^store-[a-f0-9]{64}$/),
+        input: { store: "keychain", locator: "cursor-access-token" },
+      },
+    ]);
+
+    let authorization: string | null = null;
+    const report = await fetchUsage(
+      accounts[0]!.input as Parameters<typeof fetchUsage>[0],
+      (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        authorization =
+          (init?.headers as Record<string, string> | undefined)?.Authorization ?? null;
+        return jsonResponse({
+          planUsage: { totalSpend: "0", remaining: "100", limit: "100" },
+          billingCycleStart: null,
+          billingCycleEnd: null,
+        });
+      }) as unknown as typeof fetch,
+      { platform: "darwin", readKeychain: keychain },
+    );
+
+    expect(authorization).toBe("Bearer cursor_keychain_jwt");
+    expect(report.status).toBe("available");
+  });
+
+  it("reads the macOS file stores before the Keychain", async () => {
+    const keychain = keychainWith("cursor_keychain_jwt");
+    const authPath = join(homeDir, ".cursor", "auth.json");
+    mkdirSync(join(homeDir, ".cursor"), { recursive: true });
+    writeFileSync(authPath, JSON.stringify({ accessToken: "cursor_file_jwt" }));
+
+    const accounts = await discover({ platform: "darwin", readKeychain: keychain });
+    expect(accounts.map((account) => account.input)).toEqual([
+      { store: "file", locator: authPath },
+      { store: "keychain", locator: "cursor-access-token" },
+    ]);
+    expect(accounts[0]!.key).not.toBe(accounts[1]!.key);
+    expect(keychain).toHaveBeenCalledWith("cursor-access-token");
+  });
+
+  it("never reads the Keychain outside macOS", async () => {
+    const keychain = keychainWith("cursor_keychain_jwt");
+    expect(await discover({ platform: "linux", readKeychain: keychain })).toEqual([]);
+    expect(keychain).not.toHaveBeenCalled();
+  });
+
   it("omits unreadable state.vscdb", async () => {
     const directory = join(homeDir, ".config", "Cursor", "User", "globalStorage");
     mkdirSync(directory, { recursive: true });
@@ -414,6 +469,18 @@ describe("cursor usage source", () => {
       expect(
         await discoverSession(cursorSession({}), "darwin", keychainReturning(encrypted)),
       ).toEqual([]);
+    });
+
+    it("reads cursor-agent's Keychain login on macOS by default", async () => {
+      const keychain = keychainWith("session-keychain-token");
+      expect(await discoverSession(cursorSession({}), "darwin", keychain)).toEqual([
+        {
+          key: expect.stringMatching(/^store-[a-f0-9]{64}$/),
+          input: { store: "keychain", locator: "cursor-access-token" },
+        },
+      ]);
+      expect(keychain).toHaveBeenCalledWith("cursor-access-token");
+      expect(await discoverSession(cursorSession({}), "darwin", noKeychain)).toEqual([]);
     });
 
     it.each([
