@@ -72,6 +72,8 @@ Clients with owner permissions (`daemon.manage` and `access.manage`) can still a
 
 This restriction applies only to client file requests. Every other file the daemon user can read remains accessible. Coding agents and terminals run as the daemon user and can still read `$PASEO_HOME` directly.
 
+The file explorer follows a symlink only when its target stays inside the workspace or, for a linked git worktree, inside that repository's main checkout. Reads and writes through those links affect the target file. The daemon state restrictions above still apply after resolving the link.
+
 When Paseo checks out a change request from a different repository, it does not run that workspace's `paseo.json` setup, automatic terminals, named scripts, or teardown until you explicitly run setup for that workspace. The decision lasts for the workspace and does not re-prompt after new commits. Same-repository changes, ordinary branches, local workspaces, agent launches, terminals, explicit shell commands, and metadata-generation instructions are outside this gate.
 
 If you expose the daemon beyond loopback, such as by binding to `0.0.0.0`, forwarding it through a tunnel or reverse proxy, or publishing it from a Docker container, you are responsible for restricting and securing that access. Setting a password is strongly recommended in that case.
