@@ -1,4 +1,4 @@
-import { useSettings } from "@/hooks/use-settings";
+import { useAppSettings, type ExplorerTabDisplay } from "@/hooks/use-settings";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import React, {
   createContext,
@@ -93,6 +93,7 @@ const TAB_MODIFIED_DOT_SIZE = 8;
 // The tab rail only renders in the wide layout, so the device alone picks its glyph size.
 const TAB_RAIL_GLYPH_SIZE = paneContentToolbarIconSize(false);
 const TAB_MIN_WIDTH = 64;
+const TAB_ICON_ONLY_MIN_WIDTH = TAB_ICON_WIDTH + TAB_CHIP_HORIZONTAL_PADDING * 2;
 const TAB_MAX_WIDTH = 160;
 
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
@@ -371,6 +372,7 @@ function useMiddleClickClose(onClose: () => void) {
 }
 
 function TabHandleContent({
+  display,
   presentation,
   isHighlighted,
   backdrop,
@@ -378,6 +380,7 @@ function TabHandleContent({
   tabLabelStyle,
   modifiedTestId,
 }: {
+  display: ExplorerTabDisplay;
   presentation: WorkspaceTabPresentation;
   isHighlighted: boolean;
   backdrop: SurfaceBackdrop;
@@ -393,16 +396,23 @@ function TabHandleContent({
 
   return (
     <View style={styles.tabHandle} dataSet={tabHandleDataSet}>
-      <View style={styles.tabIcon}>
-        <WorkspaceTabIcon presentation={presentation} active={isHighlighted} backdrop={backdrop} />
-      </View>
-      {presentation.titleState === "loading" ? (
+      {display === "name" ? null : (
+        <View style={styles.tabIcon}>
+          <WorkspaceTabIcon
+            presentation={presentation}
+            active={isHighlighted}
+            backdrop={backdrop}
+          />
+        </View>
+      )}
+      {display !== "icon" && presentation.titleState === "loading" ? (
         <View style={tabLabelSkeletonStyle} />
-      ) : (
+      ) : null}
+      {display !== "icon" && presentation.titleState !== "loading" ? (
         <Text style={tabLabelStyle} selectable={false} numberOfLines={1} ellipsizeMode="tail">
           {presentation.label}
         </Text>
-      )}
+      ) : null}
       {/* The dot is a laid-out sibling of the label, not an overlay, so a truncated label ends
           before it instead of running underneath it. */}
       {presentation.modified ? (
@@ -433,6 +443,7 @@ function TabChip({
   isDragging,
   isFocused,
   allowCloseButton,
+  display,
   rail,
   isClosingTab,
   presentation,
@@ -450,6 +461,7 @@ function TabChip({
   isDragging: boolean;
   isFocused: boolean;
   allowCloseButton: boolean;
+  display: ExplorerTabDisplay;
   /** The surface the row paints, so chip fills and their knockouts match the host. */
   rail: WorkspaceTabRailSurface;
   isClosingTab: boolean;
@@ -503,10 +515,11 @@ function TabChip({
   const tabChipStyle = useCallback(
     () => [
       styles.tab,
+      display === "icon" && styles.tabIconOnly,
       isFilled && styles.tabFill(chipBackdrop),
       isWeb && isDragging && ({ cursor: "grabbing" } as object),
     ],
-    [chipBackdrop, isDragging, isFilled],
+    [chipBackdrop, display, isDragging, isFilled],
   );
 
   const handleTabPointerEnter = useCallback(() => {
@@ -571,6 +584,7 @@ function TabChip({
               aria-selected={isActive}
             >
               <TabHandleContent
+                display={display}
                 presentation={presentation}
                 isHighlighted={isHighlighted}
                 backdrop={chipBackdrop}
@@ -641,6 +655,7 @@ function buildWorkspaceTabLayoutMetrics(input: {
   focusModeEnabled: boolean;
   showPaneSplitActions: boolean;
   showPaneMaximizeAction: boolean;
+  minTabWidth: number;
 }) {
   return {
     rowHorizontalInset: 0,
@@ -653,7 +668,7 @@ function buildWorkspaceTabLayoutMetrics(input: {
     ),
     rowPaddingHorizontal: TAB_ROW_PADDING_HORIZONTAL,
     tabGap: TAB_CHIP_GAP,
-    minTabWidth: TAB_MIN_WIDTH,
+    minTabWidth: input.minTabWidth,
     maxTabWidth: TAB_MAX_WIDTH,
   };
 }
@@ -729,7 +744,11 @@ export function TabStrip({
 }: TabStripProps) {
   const isCompact = useIsCompactFormFactor();
   const newTabKeys = useShortcutKeys("paseo/workspace.tab.menu.open");
-  const showCloseButtons = useSettings((settings) => settings.showTabCloseButton);
+  const {
+    settings: { showTabCloseButton: showCloseButtons, explorerTabDisplay },
+  } = useAppSettings();
+  const display = rail === "sidebar" ? explorerTabDisplay : "iconAndName";
+  const minTabWidth = display === "icon" ? TAB_ICON_ONLY_MIN_WIDTH : TAB_MIN_WIDTH;
 
   const layoutMetrics = useMemo(
     () =>
@@ -737,8 +756,9 @@ export function TabStrip({
         focusModeEnabled,
         showPaneSplitActions,
         showPaneMaximizeAction,
+        minTabWidth,
       }),
-    [focusModeEnabled, showPaneMaximizeAction, showPaneSplitActions],
+    [focusModeEnabled, minTabWidth, showPaneMaximizeAction, showPaneSplitActions],
   );
 
   const { layout } = useWorkspaceTabLayout({
@@ -775,13 +795,13 @@ export function TabStrip({
 
   const sortableItemStyle = useMemo(
     () => ({
-      minWidth: TAB_MIN_WIDTH,
+      minWidth: minTabWidth,
       maxWidth: layout.maxTabWidth,
       flexShrink: allowShrink ? 1 : 0,
       marginLeft: TAB_CHIP_GAP / 2,
       marginRight: TAB_CHIP_GAP / 2,
     }),
-    [allowShrink, layout.maxTabWidth],
+    [allowShrink, layout.maxTabWidth, minTabWidth],
   );
 
   const onSidebar = rail === "sidebar";
@@ -805,7 +825,10 @@ export function TabStrip({
           isDragging={isActive}
           index={index}
           tabCount={tabs.length}
-          allowCloseButton={showCloseButtons && layout.closeButtonPolicy === "all"}
+          allowCloseButton={
+            showCloseButtons && display !== "icon" && layout.closeButtonPolicy === "all"
+          }
+          display={display}
           rail={rail}
           onSelect={onSelect}
           onClose={onClose}
@@ -819,6 +842,7 @@ export function TabStrip({
     },
     [
       activeDragTabId,
+      display,
       isFocused,
       layout.closeButtonPolicy,
       showCloseButtons,
@@ -924,6 +948,7 @@ const TabSlot = React.memo(function TabSlot({
   index,
   tabCount,
   allowCloseButton,
+  display,
   rail,
   onSelect,
   onClose,
@@ -942,6 +967,7 @@ const TabSlot = React.memo(function TabSlot({
   index: number;
   tabCount: number;
   allowCloseButton: boolean;
+  display: ExplorerTabDisplay;
   rail: WorkspaceTabRailSurface;
   onSelect: TabStripProps["onSelect"];
   onClose: TabStripProps["onClose"];
@@ -965,6 +991,7 @@ const TabSlot = React.memo(function TabSlot({
           isDragging={isDragging}
           isFocused={isFocused}
           allowCloseButton={allowCloseButton}
+          display={display}
           rail={rail}
           isClosingTab={isClosing}
           presentation={presentation}
@@ -1056,6 +1083,7 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: TAB_MIN_WIDTH,
     userSelect: "none",
   },
+  tabIconOnly: { minWidth: TAB_ICON_ONLY_MIN_WIDTH },
   tabFill: (backdrop: SurfaceBackdrop) => ({
     backgroundColor: theme.colors[backdrop],
   }),
