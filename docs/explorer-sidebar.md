@@ -25,6 +25,9 @@ Files, Changes, [Artifacts](artifacts.md), and [Notes](notes.md) are singleton E
 
 ## Space Budget & Layout
 
+The Explorer tabs appearance setting changes only the Explorer rail. Icon-only tabs close from
+the tab menu or with a middle click.
+
 - Docked Explorer reserves at least `240pt` (or the active panel's `minWidth`) plus `360pt` for the workspace. App navigation yields synchronously in `solveShellLayout` without changing its saved open state.
 - Compact overlay selection and saved dock visibility are independent. Folding changes geometry, not either mode's intent.
 - Compact tabs show no inline close buttons and scroll at natural width; pointer tabs shrink toward their minimum first.
