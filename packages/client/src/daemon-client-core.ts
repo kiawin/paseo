@@ -70,6 +70,7 @@ import type {
   AgentPermissionResolvedMessage,
   CreateAgentRequestMessage,
   CreatePaseoWorktreeRequest,
+  AgentContextUsage,
   type NoteSearchMatch,
   type NoteRecordPayload,
   type ArtifactSearchMatch,
@@ -4542,6 +4543,16 @@ export class DaemonClientCore {
    *
    * Gate on `server_info.features.artifacts` before calling.
    */
+
+  async getAgentContextUsage(agentId: string): Promise<AgentContextUsage | null> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "agent.context.usage.request", agentId, requestId },
+      responseType: "agent.context.usage.response",
+    });
+    return payload.usage ?? null;
+  }
 
   async setProjectIcon(
     projectId: string,
