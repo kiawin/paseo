@@ -70,6 +70,7 @@ import type {
   AgentPermissionResolvedMessage,
   CreateAgentRequestMessage,
   CreatePaseoWorktreeRequest,
+  AgentContextUsage,
   ReviewRequestPayload,
   PrWatchPayload,
   type NoteSearchMatch,
@@ -4464,6 +4465,21 @@ export class DaemonClientCore {
   }
 
   /** Gate on `server_info.features.notes` before calling. */
+
+  async getAgentContextUsage(agentId: string): Promise<AgentContextUsage | null> {
+    const requestId = this.createRequestId();
+    const payload = await this.sendCorrelatedRequest({
+      requestId,
+      message: { type: "agent.context.usage.request", agentId, requestId },
+      responseType: "agent.context.usage.response",
+    });
+    return payload.usage ?? null;
+  }
+
+  /**
+   * Turns PR auto-fix on or off for an agent's current PR. Turning it on resets its
+   * attempt counters. Gate on `server_info.features.prAutoFix` before calling.
+   */
 
   async setProjectIcon(
     projectId: string,
