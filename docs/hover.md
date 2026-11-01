@@ -25,4 +25,4 @@ Use `useRevealsWithoutHover()` (`@/hooks/hover-reveal`), never `isNative`: iPad 
 
 ## Real Gaps With Floating Panels
 
-When revealed content portals into another layer and the user must point at it, use `HoverCard` (`useHoverSafeZone`). It owns the pointer bridge, single-open-card replacement, and keyboard-focus scroll behavior. Do not roll custom gap timers.
+When revealed content portals into another layer and the user must point at it, use `HoverCard` (`useHoverSafeZone`). It owns the pointer bridge, single-open-card replacement, and keyboard-focus scroll behavior. Do not roll custom gap timers. On wide native layouts, interactive context window tooltips use a dismissible modal so the expansion controls receive touches.

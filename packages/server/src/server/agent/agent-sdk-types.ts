@@ -40,7 +40,10 @@ import {
   type ToolCallIconName,
   type ToolCallTimelineItem,
 } from "@getpaseo/protocol/agent-types";
-import type { ProviderInstallationInspection } from "@getpaseo/protocol/messages";
+import type {
+  AgentContextUsage,
+  ProviderInstallationInspection,
+} from "@getpaseo/protocol/messages";
 import type {
   ProviderCatalogRefreshMode,
   ProviderInspection,
@@ -570,6 +573,7 @@ export interface AgentSession {
   /** Persist the session's current handle immediately after an interactive resume. */
   readonly persistenceUpdatedOnResume?: boolean;
   usageSession?(): AgentUsageSession | null;
+  getContextUsage?(): Promise<AgentContextUsage | null>;
   readonly provider: AgentProvider;
   readonly id: string | null;
   readonly capabilities: AgentCapabilityFlags;

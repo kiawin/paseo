@@ -3803,6 +3803,9 @@ export class Session {
     msg: SessionInboundMessage,
     source?: object,
   ): Promise<void> | undefined {
+    if (msg.type === "agent.context.usage.request") {
+      return this.handleAgentContextUsageRequest(msg, source);
+    }
     return (
       this.dispatchAgentRewindMessage(msg, source) ??
       this.dispatchAgentRelationshipMessage(msg) ??
@@ -4372,6 +4375,26 @@ export class Session {
       default:
         return undefined;
     }
+  }
+
+  private async handleAgentContextUsageRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.context.usage.request" }>,
+    source?: object,
+  ): Promise<void> {
+    const agent = this.agentManager.getAgent(msg.agentId);
+    let usage;
+    try {
+      usage = (await agent?.session?.getContextUsage?.()) ?? undefined;
+    } catch (error) {
+      this.sessionLogger.warn({ err: error, agentId: msg.agentId }, "Failed to read context usage");
+    }
+    this.emitForSource(
+      {
+        type: "agent.context.usage.response",
+        payload: { requestId: msg.requestId, ...(usage ? { usage } : {}) },
+      },
+      source,
+    );
   }
 
   private dispatchHubExecutionMessage(msg: SessionInboundMessage): Promise<void> | undefined {
