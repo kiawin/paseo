@@ -1,4 +1,7 @@
-import { isHardBlockedExternalProtocol } from "@getpaseo/protocol/link-classification";
+import {
+  classifyLink,
+  isHardBlockedExternalProtocol,
+} from "@getpaseo/protocol/link-classification";
 import { ASSISTANT_FILE_EXTENSIONS } from "./extensions";
 import { isAbsolutePath } from "@/utils/path";
 
@@ -230,6 +233,16 @@ export function classifyAssistantFileLink(
   const sandboxTarget = parseSandboxAbsolutePathLink(trimmed, options);
   if (sandboxTarget) {
     return { kind: "directFile", target: sandboxTarget };
+  }
+
+  const classifiedLink = classifyLink(trimmed);
+  if (
+    classifiedLink.kind === "internal" ||
+    (classifiedLink.kind === "external-protocol" &&
+      classifiedLink.protocol !== "sandbox:" &&
+      trimmed.includes("://"))
+  ) {
+    return null;
   }
 
   if (isExternalHref(trimmed)) {

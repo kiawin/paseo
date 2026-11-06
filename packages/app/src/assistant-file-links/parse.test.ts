@@ -125,6 +125,22 @@ describe("classifyAssistantFileLink", () => {
     });
   });
 
+  it("leaves internal Paseo routes to the Markdown link router", () => {
+    expect(
+      classifyAssistantFileLink("paseo://settings/general", {
+        workspaceRoot: "/Users/test/project",
+      }),
+    ).toBeNull();
+  });
+
+  it("leaves custom-scheme URLs to the Markdown link router", () => {
+    expect(
+      classifyAssistantFileLink("vscode://file/tmp/example.ts", {
+        workspaceRoot: "/Users/test/project",
+      }),
+    ).toBeNull();
+  });
+
   it("classifies bare workspace candidates separately from direct relative files", () => {
     expect(
       classifyAssistantFileLink("dumm.md", {
