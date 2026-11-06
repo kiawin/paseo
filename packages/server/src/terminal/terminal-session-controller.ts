@@ -1,4 +1,5 @@
 import type pino from "pino";
+import type { PluginTerminalCreateRequest } from "@getpaseo/plugin/server";
 import type {
   OwnedSubscription,
   SessionDelivery,
@@ -101,6 +102,10 @@ export interface TerminalSessionControllerOptions {
   // Bytes queued on the client transport but not yet sent, or null when the
   // transport exposes no backpressure signal (e.g. the multiplexed relay socket).
   getClientBufferedAmount?: (source: object) => number | null;
+  // Plugins' terminal.create.before hooks, which may change the program and environment.
+  beforeCreateTerminal?: (
+    request: PluginTerminalCreateRequest,
+  ) => Promise<PluginTerminalCreateRequest>;
 }
 
 interface TerminalWorkspaceRef {
@@ -575,6 +580,27 @@ export class TerminalSessionController {
     );
   }
 
+  private claimTerminalPaletteIfRequested(
+    session: TerminalSession,
+    defaultColors: CreateTerminalRequest["defaultColors"],
+    source: object | undefined,
+  ): void {
+    if (defaultColors && source) claimInitialTerminalPaletteOwner(session, source);
+  }
+
+  private rejectAgentTerminalCreate(msg: CreateTerminalRequest): boolean {
+    if (!msg.agentId) return false;
+    this.emit({
+      type: "create_terminal_response",
+      payload: {
+        terminal: null,
+        error: `Agent-backed terminals are no longer supported for agent ${msg.agentId}`,
+        requestId: msg.requestId,
+      },
+    });
+    return true;
+  }
+
   private async handleCreateTerminalRequest(
     msg: CreateTerminalRequest,
     ownership: SessionDelivery,
@@ -592,17 +618,7 @@ export class TerminalSessionController {
     }
 
     try {
-      if (msg.agentId) {
-        this.emit({
-          type: "create_terminal_response",
-          payload: {
-            terminal: null,
-            error: `Agent-backed terminals are no longer supported for agent ${msg.agentId}`,
-            requestId: msg.requestId,
-          },
-        });
-        return;
-      }
+      if (this.rejectAgentTerminalCreate(msg)) return;
 
       const workspaceId = msg.workspaceId ?? (await this.resolveLegacyTerminalWorkspaceId(msg.cwd));
       if (!workspaceId) {
@@ -622,19 +638,31 @@ export class TerminalSessionController {
         throw new Error(`Workspace ${workspaceId} is not active or does not exist`);
       }
 
+      const request: PluginTerminalCreateRequest = {
+        cwd: msg.cwd,
+        workspaceId,
+        source: "client",
+        name: msg.name ?? null,
+        command: msg.command ?? null,
+        args: msg.args ?? [],
+        input: null,
+        env: {},
+      };
+      const prepared = this.options.beforeCreateTerminal
+        ? await this.options.beforeCreateTerminal(request)
+        : request;
       const session = await this.terminalManager.createTerminal({
         cwd: msg.cwd,
         workspaceId,
-        name: msg.name,
-        command: msg.command,
-        args: msg.args,
+        ...(prepared.name !== null ? { name: prepared.name } : {}),
+        ...(prepared.command !== null ? { command: prepared.command } : {}),
+        ...(prepared.args.length > 0 ? { args: prepared.args } : {}),
+        ...(Object.keys(prepared.env).length > 0 ? { env: prepared.env } : {}),
         defaultColors: msg.defaultColors,
         rows: msg.size?.rows,
         cols: msg.size?.cols,
       });
-      if (msg.defaultColors && ownership.currentSource) {
-        claimInitialTerminalPaletteOwner(session, ownership.currentSource);
-      }
+      this.claimTerminalPaletteIfRequested(session, msg.defaultColors, ownership.currentSource);
       this.emit({
         type: "create_terminal_response",
         payload: {
