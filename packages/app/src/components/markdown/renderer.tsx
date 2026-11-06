@@ -1,5 +1,9 @@
 import { memo, useMemo, useState, type ComponentProps } from "react";
-import { EnrichedMarkdownText, type LinkLongPressEvent, type LinkPressEvent } from "react-native-enriched-markdown";
+import {
+  EnrichedMarkdownText,
+  type LinkLongPressEvent,
+  type LinkPressEvent,
+} from "react-native-enriched-markdown";
 import { withUnistyles } from "react-native-unistyles";
 import {
   classifyAssistantFileLink,
@@ -14,6 +18,7 @@ import { useForgeShorthand } from "@/git/forge-shorthand";
 import { pluginOverviewUrl } from "@getpaseo/protocol/plugin-overview";
 import { isHttpUrl } from "@/utils/http-url";
 import { openExternalUrl } from "@/utils/open-external-url";
+import { useOpenLink } from "@/plugins/use-open-link";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
 import type { Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
@@ -103,7 +108,13 @@ type ReadMarkdownLink =
 /** The text view, with the long press its menu needs on native. */
 function MarkdownText(props: ComponentProps<typeof ThemedMarkdown> & { markdown: string }) {
   const longPress = useLinkMenuLongPress(props.markdown);
-  return <ThemedMarkdown {...longPress} {...props} onLinkLongPress={props.onLinkLongPress ?? longPress.onLinkLongPress} />;
+  return (
+    <ThemedMarkdown
+      {...longPress}
+      {...props}
+      onLinkLongPress={props.onLinkLongPress ?? longPress?.onLinkLongPress}
+    />
+  );
 }
 
 const MarkdownPart = memo(function MarkdownPart({
@@ -124,6 +135,7 @@ const MarkdownPart = memo(function MarkdownPart({
   const forgeShorthand = external ? null : workspaceForgeShorthand;
   const environmentMatchesHost =
     !imageContext.serverId || imageContext.serverId === environment.serverId;
+  const openForgeLink = useOpenLink("forge");
   const client =
     imageContext.client ??
     (environmentMatchesHost && environment.client?.readFile
@@ -163,6 +175,11 @@ const MarkdownPart = memo(function MarkdownPart({
     return { kind: "source", source: linkSource(url, sourceType) };
   });
   const pressLink = useStableEvent((event: LinkPressEvent) => {
+    const forgeUrl = event.sourceType === "text" ? forgeShorthand?.resolve(event.url) : null;
+    if (forgeUrl) {
+      void openForgeLink(forgeUrl);
+      return;
+    }
     const link = readLink(event);
     if (link.kind === "web") {
       void openExternalUrl(link.url);

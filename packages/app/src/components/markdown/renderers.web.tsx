@@ -15,7 +15,6 @@ import type {
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useAssistantLinkContextMenu, useFileLink } from "@/assistant-file-links";
 import { MARKDOWN_COPY_RECOGNIZED_LINK_ATTRIBUTE } from "@/assistant-selection-copy/markup";
-import { suppressNativeContextMenu } from "@/components/ui/context-menu";
 import { useForgeShorthand } from "@/git/forge-shorthand";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
@@ -51,17 +50,22 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
     forgeUrl ? markdownLinkSource(forgeUrl) : markdownLinkSource(link.url, link.sourceType),
   );
   const tooltip = forgeUrl ?? tooltipPath;
-  const openLinkMenu = useAssistantLinkContextMenu();
-  const handleContextMenu = useCallback(
-    (event: unknown) => {
-      if (!externalUrl || !openLinkMenu) {
-        return;
-      }
-      suppressNativeContextMenu(event);
-      openLinkMenu(externalUrl, event);
-    },
-    [externalUrl, openLinkMenu],
-  );
+  const openAssistantLinkMenu = useAssistantLinkContextMenu();
+  const openMarkdownLinkMenu = useOpenLinkMenu();
+  const handleContextMenu = useStableEvent((event: MouseEvent) => {
+    const point = { x: event.pageX, y: event.pageY };
+    const openAssistantMenu = () =>
+      externalUrl !== null && openAssistantLinkMenu?.(externalUrl, event) === true;
+    const openMarkdownMenu = () =>
+      openMarkdownLinkMenu?.({ url: link.url, sourceType: link.sourceType }, point) === true;
+    const openedAssistantMenuFirst = externalUrl !== null && openAssistantMenu();
+    const openedMarkdownMenu = !openedAssistantMenuFirst && openMarkdownMenu();
+    const openedAssistantMenuFallback =
+      !openedAssistantMenuFirst && !openedMarkdownMenu && openAssistantMenu();
+    if (!openedMarkdownMenu && !openedAssistantMenuFirst && !openedAssistantMenuFallback) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
   const [hovered, setHovered] = useState(false);
   const handleMouseEnter = useCallback(() => setHovered(true), []);
   const handleMouseLeave = useCallback(() => setHovered(false), []);
@@ -73,7 +77,6 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
     }),
     [anchorProps.style, hovered],
   );
-  // Selection copy pastes a link Paseo recognized as the text the reply showed.
   const recognized = isRecognizedLink(link);
   const copyAnchorProps = useMemo(
     () =>
@@ -82,13 +85,6 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
         : anchorProps,
     [anchorProps, recognized],
   );
-  const openLinkMenu = useOpenLinkMenu();
-  const handleContextMenu = useStableEvent((event: MouseEvent) => {
-    const point = { x: event.pageX, y: event.pageY };
-    if (!openLinkMenu?.({ url: link.url, sourceType: link.sourceType }, point)) return;
-    event.preventDefault();
-    event.stopPropagation();
-  });
   const anchor = (
     <a
       {...copyAnchorProps}
