@@ -183,6 +183,9 @@ export declare function getPaseoClient(serverId: string): import("@getpaseo/clie
  * - blocked or malformed URLs are ignored
  */
 export declare function openExternalUrl(url: string): Promise<void>;
+export type PluginLinkKind = "agent" | "forge";
+/** Open HTTP(S) links using the client's preference and containing workspace browser. */
+export declare function useOpenLink(kind?: PluginLinkKind): (url: string) => Promise<void>;
 
 export { defineTranslations, useTranslation } from "./translations.js";
 export type { PluginI18n } from "./translations.js";

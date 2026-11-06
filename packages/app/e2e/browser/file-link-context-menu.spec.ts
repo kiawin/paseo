@@ -93,6 +93,7 @@ test("links in chat and file tabs offer file actions and reveal the file in File
 
     await replyLink(page, "website").click({ button: "right" });
     await expectMenuItems(page, ["Open in default browser", "Copy link"]);
+    await expect(page.getByTestId("markdown-link-menu-open-in-paseo")).toHaveCount(0);
     await screenshot(page, "chat-web-link-menu");
     await dismissMenu(page);
 
