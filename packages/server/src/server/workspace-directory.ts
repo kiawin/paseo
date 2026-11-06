@@ -664,6 +664,7 @@ export class WorkspaceDirectory {
         projectCustomName: project.customName ?? null,
         projectCustomIconRevision: project.customIconRevision ?? null,
         projectWorktreeLocation: project.worktreeLocation ?? null,
+        projectHidden: project.hidden,
         projectRootPath: project.rootPath,
         projectKind: project.kind,
       }));

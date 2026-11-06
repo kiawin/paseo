@@ -210,6 +210,8 @@ export interface ProjectDescriptor {
   projectCustomName: string | null;
   projectCustomIconRevision?: string | null;
   projectWorktreeLocation?: WorktreeLocation | null;
+  /** Left out of the sidebar's project list; still listed in settings. */
+  projectHidden?: boolean;
   projectIconRevision?: string;
   projectRootPath: string;
   projectKind: WorkspaceDescriptorPayload["projectKind"];
@@ -225,6 +227,7 @@ export function normalizeProjectDescriptor(
     projectCustomName: payload.projectCustomName ?? null,
     projectCustomIconRevision: payload.projectCustomIconRevision ?? null,
     projectWorktreeLocation: payload.projectWorktreeLocation ?? null,
+    projectHidden: payload.projectHidden ?? false,
     projectIconRevision: payload.projectIconRevision,
     projectRootPath: payload.projectRootPath,
     projectKind: payload.projectKind,
