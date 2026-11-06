@@ -571,6 +571,27 @@ export class TerminalSessionController {
     );
   }
 
+  private claimTerminalPaletteIfRequested(
+    session: TerminalSession,
+    defaultColors: CreateTerminalRequest["defaultColors"],
+    source: object | undefined,
+  ): void {
+    if (defaultColors && source) claimInitialTerminalPaletteOwner(session, source);
+  }
+
+  private rejectAgentTerminalCreate(msg: CreateTerminalRequest): boolean {
+    if (!msg.agentId) return false;
+    this.emit({
+      type: "create_terminal_response",
+      payload: {
+        terminal: null,
+        error: `Agent-backed terminals are no longer supported for agent ${msg.agentId}`,
+        requestId: msg.requestId,
+      },
+    });
+    return true;
+  }
+
   private async handleCreateTerminalRequest(
     msg: CreateTerminalRequest,
     ownership: SessionDelivery,
@@ -588,17 +609,7 @@ export class TerminalSessionController {
     }
 
     try {
-      if (msg.agentId) {
-        this.emit({
-          type: "create_terminal_response",
-          payload: {
-            terminal: null,
-            error: `Agent-backed terminals are no longer supported for agent ${msg.agentId}`,
-            requestId: msg.requestId,
-          },
-        });
-        return;
-      }
+      if (this.rejectAgentTerminalCreate(msg)) return;
 
       const workspaceId = msg.workspaceId ?? (await this.resolveLegacyTerminalWorkspaceId(msg.cwd));
       if (!workspaceId) {
@@ -630,9 +641,7 @@ export class TerminalSessionController {
         rows: msg.size?.rows,
         cols: msg.size?.cols,
       });
-      if (msg.defaultColors && ownership.currentSource) {
-        claimInitialTerminalPaletteOwner(session, ownership.currentSource);
-      }
+      this.claimTerminalPaletteIfRequested(session, msg.defaultColors, ownership.currentSource);
       this.emit({
         type: "create_terminal_response",
         payload: {
