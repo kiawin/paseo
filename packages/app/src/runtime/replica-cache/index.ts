@@ -395,6 +395,9 @@ const StoredProjectSchema = z.strictObject({
   projectDisplayName: z.string(),
   projectCustomName: z.string().nullable(),
   projectCustomIconRevision: z.string().nullable(),
+  // Host-local project settings. Optional so rows cached before they existed still load.
+  projectWorktreeLocation: WorktreeLocationSchema.nullable().optional(),
+  projectHidden: z.boolean().optional(),
   projectIconRevision: z.string().optional(),
   projectRootPath: z.string(),
   projectKind: z.enum(["git", "non_git", "directory"]),
@@ -947,6 +950,8 @@ function serializeProject(project: ProjectDescriptor): StoredProject {
     projectDisplayName: project.projectDisplayName,
     projectCustomName: project.projectCustomName,
     projectCustomIconRevision: project.projectCustomIconRevision ?? null,
+    projectWorktreeLocation: project.projectWorktreeLocation ?? null,
+    projectHidden: project.projectHidden ?? false,
     projectIconRevision: project.projectIconRevision,
     projectRootPath: project.projectRootPath,
     projectKind: project.projectKind,

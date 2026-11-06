@@ -31,6 +31,7 @@ test("display preferences and workspace kebabs open action sheets on compact lay
       "Show",
       "Project",
       "Show background",
+      "Show hidden projects",
     ]);
     await closeMenuSheet(page);
 

@@ -27,6 +27,8 @@ import {
   useRef,
   useSyncExternalStore,
   type ReactNode,
+  type ComponentProps,
+  type PropsWithChildren,
   type MutableRefObject,
   type Ref,
 } from "react";
@@ -41,7 +43,7 @@ import {
   useSidebarWorkspaceHighlightEnabled,
 } from "@/components/sidebar/sidebar-selected-workspace";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { density } from "@/styles/density";
+import { density, densityIconProps } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { getSidebarRowBackdrop } from "@/components/sidebar/sidebar-row-backdrop";
@@ -52,9 +54,16 @@ import ExternalLink from "lucide-react-native/icons/external-link";
 import Settings from "lucide-react-native/icons/settings";
 import Plus from "lucide-react-native/icons/plus";
 import Trash2 from "lucide-react-native/icons/trash";
+import Eye from "lucide-react-native/icons/eye";
+import EyeOff from "lucide-react-native/icons/eye-off";
+import MoreVertical from "lucide-react-native/icons/ellipsis-vertical";
 import { DraggableList, type DraggableRenderItemInfo } from "./draggable-list";
 import type { DraggableListDragHandleProps } from "./draggable-list.types";
-import { useHosts, useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
+import {
+  getHostRuntimeStore,
+  useHosts,
+  useHostRuntimeConnectionStatus,
+} from "@/runtime/host-runtime";
 import type { PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
 import {
   useSidebarWorkspacePinController,
@@ -91,6 +100,12 @@ import {
   SidebarInlineChevron,
   sidebarGroupStyles,
 } from "@/components/sidebar/sidebar-group-header";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useToast } from "@/contexts/toast-context";
 import {
   SidebarListScroll,
@@ -188,8 +203,17 @@ const WORKSPACE_STATUS_DOT_WIDTH = 14;
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const ThemedPlus = withUnistyles(Plus);
+const ThemedMoreVertical = withUnistyles(MoreVertical);
 const ThemedTrash2 = withUnistyles(Trash2);
 const ThemedSettings = withUnistyles(Settings);
+const ThemedEye = withUnistyles(Eye);
+const ThemedEyeOff = withUnistyles(EyeOff);
+
+/** Hide or show again; `hidden` is whether the row is hidden now, which picks the label. */
+interface ProjectVisibilityAction {
+  hidden: boolean;
+  onSelect: () => void;
+}
 
 const foregroundColorMapping = (theme: Theme) => ({
   color: theme.colors.foreground,
@@ -283,6 +307,8 @@ interface ProjectHeaderRowProps {
   menuController: ReturnType<typeof useContextMenu> | null;
   onRemoveProject?: () => void;
   removeProjectStatus?: "idle" | "pending";
+  /** Absent when a host behind the row predates hiding projects. */
+  visibilityAction?: ProjectVisibilityAction;
   dragHandleProps?: DraggableListDragHandleProps;
 }
 
@@ -424,24 +450,34 @@ const prBadgeStyles = StyleSheet.create((theme) => ({
 
 function ProjectRowTrailingActions({
   projectViewKey,
+  settingsTarget,
+  projectPath,
   displayName,
   worktreeTarget,
   isHovered,
   isTouchSizing,
   chevron,
   onBeginWorkspaceSetup,
+  onRemoveProject,
+  removeProjectStatus,
+  visibilityAction,
 }: {
   projectViewKey: string;
+  settingsTarget: { serverId: string; projectId: string } | null;
+  projectPath: string;
   displayName: string;
   worktreeTarget: SidebarProjectHostTarget | null;
   isHovered: boolean;
   isTouchSizing: boolean;
   chevron: "expand" | "collapse" | null;
   onBeginWorkspaceSetup: () => void;
+  onRemoveProject?: () => void;
+  removeProjectStatus: "idle" | "pending" | "success";
+  visibilityAction?: ProjectVisibilityAction;
 }) {
   const revealsWithoutHover = useRevealsWithoutHover();
   const actionsVisible = isHovered || revealsWithoutHover;
-  if (isTouchSizing && !worktreeTarget) {
+  if (isTouchSizing && !worktreeTarget && !onRemoveProject) {
     return null;
   }
   return (
@@ -452,6 +488,16 @@ function ProjectRowTrailingActions({
           onPress={onBeginWorkspaceSetup}
           visible={actionsVisible}
           testID={`sidebar-project-new-worktree-${projectViewKey}`}
+        />
+      ) : null}
+      {isTouchSizing && onRemoveProject ? (
+        <ProjectKebabMenu
+          projectViewKey={projectViewKey}
+          settingsTarget={settingsTarget}
+          projectPath={projectPath}
+          onRemoveProject={onRemoveProject}
+          removeProjectStatus={removeProjectStatus}
+          visibilityAction={visibilityAction}
         />
       ) : null}
       {/* Touch puts the fold chevron inline after the title; pointer keeps it on the right rail
@@ -465,22 +511,101 @@ function ProjectRowTrailingActions({
 
 const trash2LeadingIcon = <ThemedTrash2 size={14} uniProps={foregroundMutedColorMapping} />;
 const settingsLeadingIcon = <ThemedSettings size={14} uniProps={foregroundMutedColorMapping} />;
+const eyeOffLeadingIcon = <ThemedEyeOff size={14} uniProps={foregroundMutedColorMapping} />;
+const eyeLeadingIcon = <ThemedEye size={14} uniProps={foregroundMutedColorMapping} />;
+const hiddenMarkIcon = <ThemedEyeOff size={12} uniProps={foregroundMutedColorMapping} />;
 const openInNewWindowLeadingIcon = (
   <ThemedExternalLink size={14} uniProps={foregroundMutedColorMapping} />
 );
 
-function ProjectMenuItems({
+function projectKebabStyle({
+  hovered = false,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [styles.projectKebabButton, hovered && styles.projectKebabButtonHovered];
+}
+
+const kebabTriggerIconProps = densityIconProps("sm", foregroundMutedColorMapping);
+const kebabTriggerIconHoveredProps = densityIconProps("sm", foregroundColorMapping);
+
+function renderKebabTriggerIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedMoreVertical uniProps={hovered ? kebabTriggerIconHoveredProps : kebabTriggerIconProps} />
+  );
+}
+
+function ProjectKebabMenu({
   projectViewKey,
   settingsTarget,
   projectPath,
   onRemoveProject,
   removeProjectStatus,
+  visibilityAction,
 }: {
   projectViewKey: string;
   settingsTarget: { serverId: string; projectId: string } | null;
   projectPath: string;
   onRemoveProject: () => void;
   removeProjectStatus: "idle" | "pending" | "success";
+  visibilityAction?: ProjectVisibilityAction;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenu compactMode="sheet">
+      <DropdownMenuTrigger
+        hitSlop={8}
+        style={projectKebabStyle}
+        accessibilityRole={platformIsWeb ? undefined : "button"}
+        accessibilityLabel={t("sidebar.project.actions.menu")}
+        testID={`sidebar-project-kebab-${projectViewKey}`}
+      >
+        {renderKebabTriggerIcon}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" width={220} sheetTitle={t("sidebar.project.actions.menu")}>
+        <ProjectMenuItems
+          surface="dropdown"
+          projectViewKey={projectViewKey}
+          settingsTarget={settingsTarget}
+          projectPath={projectPath}
+          onRemoveProject={onRemoveProject}
+          removeProjectStatus={removeProjectStatus}
+          visibilityAction={visibilityAction}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+type ProjectMenuSurface = "context" | "dropdown";
+
+function ProjectMenuItem({
+  surface,
+  children,
+  ...props
+}: PropsWithChildren<
+  Omit<ComponentProps<typeof DropdownMenuItem>, "children"> & { surface: ProjectMenuSurface }
+>) {
+  if (surface === "context") {
+    return <ContextMenuItem {...props}>{children}</ContextMenuItem>;
+  }
+  return <DropdownMenuItem {...props}>{children}</DropdownMenuItem>;
+}
+
+function ProjectMenuItems({
+  surface = "context",
+  projectViewKey,
+  settingsTarget,
+  projectPath,
+  onRemoveProject,
+  removeProjectStatus,
+  visibilityAction,
+}: {
+  surface?: ProjectMenuSurface;
+  projectViewKey: string;
+  settingsTarget: { serverId: string; projectId: string } | null;
+  projectPath: string;
+  onRemoveProject: () => void;
+  removeProjectStatus: "idle" | "pending" | "success";
+  visibilityAction?: ProjectVisibilityAction;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -504,30 +629,45 @@ function ProjectMenuItems({
   return (
     <>
       {settingsTarget ? (
-        <ContextMenuItem
+        <ProjectMenuItem
+          surface={surface}
           testID={`sidebar-project-menu-open-settings-${projectViewKey}`}
           leading={settingsLeadingIcon}
           onSelect={handleOpenProjectSettings}
         >
           {t("sidebar.project.actions.openSettings")}
-        </ContextMenuItem>
+        </ProjectMenuItem>
       ) : null}
       {canOpenInNewWindow ? (
-        <ContextMenuItem
+        <ProjectMenuItem
+          surface={surface}
           testID={`sidebar-project-menu-open-new-window-${projectViewKey}`}
           leading={openInNewWindowLeadingIcon}
           onSelect={handleOpenInNewWindow}
         >
           {t("sidebar.project.actions.openNewWindow")}
-        </ContextMenuItem>
+        </ProjectMenuItem>
       ) : null}
       <OpenInFileManagerMenuItem
         serverId={localDaemonServerId}
-        surface="context"
+        surface={surface}
         path={projectPath}
         testID={`sidebar-project-menu-open-folder-${projectViewKey}`}
       />
-      <ContextMenuItem
+      {visibilityAction ? (
+        <ProjectMenuItem
+          surface={surface}
+          testID={`sidebar-project-menu-${visibilityAction.hidden ? "show" : "hide"}-${projectViewKey}`}
+          leading={visibilityAction.hidden ? eyeLeadingIcon : eyeOffLeadingIcon}
+          onSelect={visibilityAction.onSelect}
+        >
+          {visibilityAction.hidden
+            ? t("sidebar.project.actions.show")
+            : t("sidebar.project.actions.hide")}
+        </ProjectMenuItem>
+      ) : null}
+      <ProjectMenuItem
+        surface={surface}
         testID={`sidebar-project-menu-remove-${projectViewKey}`}
         leading={trash2LeadingIcon}
         status={removeProjectStatus}
@@ -535,7 +675,7 @@ function ProjectMenuItems({
         onSelect={onRemoveProject}
       >
         {t("sidebar.project.actions.remove")}
-      </ContextMenuItem>
+      </ProjectMenuItem>
     </>
   );
 }
@@ -788,6 +928,40 @@ function NewWorkspaceGhostRow({
   );
 }
 
+function ProjectRowTitle({
+  displayName,
+  visibilityAction,
+  projectViewKey,
+  isTouchSizing,
+  chevron,
+}: {
+  displayName: string;
+  visibilityAction?: ProjectVisibilityAction;
+  projectViewKey: string;
+  isTouchSizing: boolean;
+  chevron: "expand" | "collapse" | null;
+}) {
+  return (
+    <View style={styles.projectTitleGroup}>
+      <Text
+        style={[sidebarGroupStyles.name, visibilityAction?.hidden && styles.projectTitleHidden]}
+        numberOfLines={1}
+      >
+        {displayName}
+      </Text>
+      {visibilityAction?.hidden ? (
+        <View testID={`sidebar-project-hidden-mark-${projectViewKey}`}>{hiddenMarkIcon}</View>
+      ) : null}
+      {isTouchSizing && chevron !== null ? (
+        <SidebarInlineChevron
+          collapsed={chevron === "expand"}
+          testID={`sidebar-project-chevron-${projectViewKey}`}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function ProjectHeaderRow({
   project,
   displayName,
@@ -807,6 +981,7 @@ function ProjectHeaderRow({
   menuController,
   onRemoveProject,
   removeProjectStatus = "idle",
+  visibilityAction,
   dragHandleProps,
 }: ProjectHeaderRowProps) {
   const [isHovered, setIsHovered] = useState(false);
@@ -890,26 +1065,27 @@ function ProjectHeaderRow({
           isArchiving={isArchiving}
         />
 
-        <View style={styles.projectTitleGroup}>
-          <Text style={sidebarGroupStyles.name} numberOfLines={1}>
-            {displayName}
-          </Text>
-          {isTouchSizing && chevron !== null ? (
-            <SidebarInlineChevron
-              collapsed={chevron === "expand"}
-              testID={`sidebar-project-chevron-${project.viewKey}`}
-            />
-          ) : null}
-        </View>
+        <ProjectRowTitle
+          displayName={displayName}
+          visibilityAction={visibilityAction}
+          projectViewKey={project.viewKey}
+          isTouchSizing={isTouchSizing}
+          chevron={chevron}
+        />
       </View>
       <ProjectRowTrailingActions
         projectViewKey={project.viewKey}
         displayName={displayName}
+        settingsTarget={settingsTarget}
+        projectPath={projectPath}
         worktreeTarget={worktreeTarget}
         isHovered={isHovered}
         isTouchSizing={isTouchSizing}
         chevron={chevron}
         onBeginWorkspaceSetup={handleBeginWorkspaceSetup}
+        onRemoveProject={onRemoveProject}
+        removeProjectStatus={removeProjectStatus}
+        visibilityAction={visibilityAction}
       />
       {showShortcutBadge && shortcutNumber !== null ? (
         <View style={styles.projectShortcutBadgeOverlay} pointerEvents="none">
@@ -982,6 +1158,7 @@ function ProjectHeaderRow({
           projectPath={projectPath}
           onRemoveProject={onRemoveProject}
           removeProjectStatus={removeProjectStatus}
+          visibilityAction={visibilityAction}
         />
       </ContextMenuContent>
     </ContextMenu>
@@ -1793,6 +1970,49 @@ function ProjectBlock({
     hosts: project.hosts,
   });
 
+  const { t } = useTranslation();
+  const toast = useToast();
+  const projectServerIds = useMemo(
+    () => project.hosts.map((host) => host.serverId),
+    [project.hosts],
+  );
+  const supportsHidingByServerId = useHostFeatureMap(projectServerIds, "projectHidden");
+  const canHideProject =
+    project.hosts.length > 0 &&
+    project.hosts.every((host) => supportsHidingByServerId.get(host.serverId) === true);
+  // Only listed while "Show hidden" is on. A row whose hosts disagree is shown, so it reads as shown.
+  const isProjectHidden =
+    project.hosts.length > 0 && project.hosts.every((host) => host.hidden === true);
+  const handleToggleProjectHidden = useCallback(() => {
+    const hidden = !isProjectHidden;
+    // The row stands for this project on every host it is on, so the change applies to each.
+    void Promise.all(
+      project.hosts.map(async (host) => {
+        const client = getHostRuntimeStore().getClient(host.serverId);
+        if (!client) throw new Error(t("sidebar.project.toasts.hostDisconnected"));
+        await client.setProjectHidden(host.projectId, hidden);
+      }),
+    )
+      .then(() => {
+        if (!hidden) return null;
+        return toast.show(t("sidebar.project.toasts.hidden", { projectName: displayName }), {
+          variant: "success",
+        });
+      })
+      .catch((error) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t(hidden ? "sidebar.project.toasts.hideFailed" : "sidebar.project.toasts.showFailed"),
+        );
+      });
+  }, [displayName, isProjectHidden, project.hosts, t, toast]);
+  const visibilityAction = useMemo<ProjectVisibilityAction | undefined>(
+    () =>
+      canHideProject ? { hidden: isProjectHidden, onSelect: handleToggleProjectHidden } : undefined,
+    [canHideProject, handleToggleProjectHidden, isProjectHidden],
+  );
+
   const handleToggleCollapsed = useCallback(() => {
     if (collapsed) groupReveal.expanding();
     onToggleCollapsed(project.viewKey);
@@ -1894,6 +2114,7 @@ function ProjectBlock({
         menuController={null}
         onRemoveProject={handleRemoveProject}
         removeProjectStatus={isRemovingProject ? "pending" : "idle"}
+        visibilityAction={visibilityAction}
         dragHandleProps={dragHandleProps}
       />
 
@@ -2788,6 +3009,7 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     minWidth: 0,
   },
+  projectTitleHidden: { opacity: 0.6 },
   projectActionButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -2823,6 +3045,20 @@ const styles = StyleSheet.create((theme) => ({
   },
   projectIconActionButtonHidden: {
     opacity: 0,
+  },
+  projectKebabButton: {
+    // Larger on touch so the kebab is an easy tap target. The negative margin keeps the row at
+    // its 44px height.
+    width: bySizing({ touch: 32, pointer: 24 }),
+    height: bySizing({ touch: 32, pointer: 24 }),
+    marginVertical: bySizing({ touch: -4, pointer: 0 }),
+    borderRadius: theme.borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  projectKebabButtonHovered: {
+    backgroundColor: theme.colors.interactionHighlight,
   },
   projectTrailingActions: {
     flexDirection: "row",
