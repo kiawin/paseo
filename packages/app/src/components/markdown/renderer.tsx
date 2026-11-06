@@ -18,6 +18,7 @@ import { useForgeShorthand } from "@/git/forge-shorthand";
 import { pluginOverviewUrl } from "@getpaseo/protocol/plugin-overview";
 import { isHttpUrl } from "@/utils/http-url";
 import { openExternalUrl } from "@/utils/open-external-url";
+import { useOpenLink } from "@/plugins/use-open-link";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
 import type { Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
@@ -153,7 +154,13 @@ type ReadMarkdownLink =
 /** The text view, with the long press its menu needs on native. */
 function MarkdownText(props: ComponentProps<typeof ThemedMarkdown> & { markdown: string }) {
   const longPress = useLinkMenuLongPress(props.markdown);
-  return <ThemedMarkdown {...longPress} {...props} onLinkLongPress={props.onLinkLongPress ?? longPress.onLinkLongPress} />;
+  return (
+    <ThemedMarkdown
+      {...longPress}
+      {...props}
+      onLinkLongPress={props.onLinkLongPress ?? longPress?.onLinkLongPress}
+    />
+  );
 }
 
 function resolveHostImageContext(
