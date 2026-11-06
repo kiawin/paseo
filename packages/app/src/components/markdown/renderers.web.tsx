@@ -99,12 +99,21 @@ function InteractiveWebLink({ link, anchorProps, children }: LinkRendererProps) 
   );
   const tooltip = forgeUrl ?? tooltipPath;
   const resolvedHref = resolveWebAnchorHref(forgeUrl ?? anchorProps.href);
-  const openLinkMenu = useAssistantLinkContextMenu();
-  const handleContextMenu = useCallback((event: unknown) => {
-    if (!externalUrl || !openLinkMenu) return;
+  const openAssistantLinkMenu = useAssistantLinkContextMenu();
+  const openMarkdownLinkMenu = useOpenLinkMenu();
+  const handleContextMenu = useStableEvent((event: MouseEvent) => {
+    const point = { x: event.pageX, y: event.pageY };
+    const openAssistantMenu = () =>
+      externalUrl !== null && openAssistantLinkMenu?.(externalUrl, event) === true;
+    const openMarkdownMenu = () =>
+      openMarkdownLinkMenu?.({ url: link.url, sourceType: link.sourceType }, point) === true;
+    const openedAssistantMenu = externalUrl !== null && openAssistantMenu();
+    const openedMarkdownMenu = !openedAssistantMenu && openMarkdownMenu();
+    if (!openedMarkdownMenu && !openedAssistantMenu) return;
     suppressNativeContextMenu(event);
-    openLinkMenu(externalUrl, event);
-  }, [externalUrl, openLinkMenu]);
+    event.preventDefault();
+    event.stopPropagation();
+  });
   const [hovered, setHovered] = useState(false);
   const handleMouseEnter = useCallback(() => setHovered(true), []);
   const handleMouseLeave = useCallback(() => setHovered(false), []);
@@ -116,7 +125,6 @@ function InteractiveWebLink({ link, anchorProps, children }: LinkRendererProps) 
     }),
     [anchorProps.style, hovered, resolvedHref],
   );
-  // Selection copy pastes a link Paseo recognized as the text the reply showed.
   const recognized = isRecognizedLink(link);
   const copyAnchorProps = useMemo(
     () =>
@@ -125,13 +133,6 @@ function InteractiveWebLink({ link, anchorProps, children }: LinkRendererProps) 
         : anchorProps,
     [anchorProps, recognized],
   );
-  const openLinkMenu = useOpenLinkMenu();
-  const handleContextMenu = useStableEvent((event: MouseEvent) => {
-    const point = { x: event.pageX, y: event.pageY };
-    if (!openLinkMenu?.({ url: link.url, sourceType: link.sourceType }, point)) return;
-    event.preventDefault();
-    event.stopPropagation();
-  });
   if (resolvedHref === undefined) {
     return <span style={anchorStyle}>{children}</span>;
   }
