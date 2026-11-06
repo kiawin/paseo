@@ -533,7 +533,7 @@ function useSidebarFilteredData(options: {
         const workspaces = project.workspaces.filter((workspace) =>
           visibleWorkspaceKeys.has(workspace.workspaceKey),
         );
-        return workspaces.length > 0 || (!hasActiveLabelFilter && project.workspaces.length === 0)
+        return workspaces.length > 0 || !hasActiveLabelFilter
           ? [workspaces.length === project.workspaces.length ? project : { ...project, workspaces }]
           : [];
       });
