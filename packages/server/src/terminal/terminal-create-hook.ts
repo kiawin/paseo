@@ -1,7 +1,7 @@
 import type { PluginLifecycle } from "../server/plugins/lifecycle/index.js";
 import { applyLaunchWrap } from "../utils/launch-wrap.js";
 import { resolveDefaultTerminalShell } from "./default-terminal-shell.js";
-import type { DaemonTerminalManager } from "./worker-terminal-manager.js";
+import type { TerminalManager } from "./terminal-manager.js";
 
 /**
  * Runs plugins' `terminal.create.before` hooks for every terminal the daemon creates, before the
@@ -9,10 +9,10 @@ import type { DaemonTerminalManager } from "./worker-terminal-manager.js";
  * does not change. Terminals adopted after a daemon restart aren't created again, so the hook
  * doesn't run for them.
  */
-export function withTerminalCreateHook(
-  manager: DaemonTerminalManager,
+export function withTerminalCreateHook<Manager extends TerminalManager>(
+  manager: Manager,
   lifecycle: Pick<PluginLifecycle, "before">,
-): DaemonTerminalManager {
+): Manager {
   return {
     ...manager,
     async createTerminal({ origin, ...options }) {
@@ -31,10 +31,17 @@ export function withTerminalCreateHook(
         },
         origin?.caller,
       );
-      if (!request.wrap) return manager.createTerminal({ ...options, env: request.env });
-      const command = options.command ?? resolveDefaultTerminalShell({ env: options.baseEnv });
-      const launch = applyLaunchWrap({ command, args }, request.wrap);
-      return manager.createTerminal({ ...options, env: request.env, ...launch });
+      const effective = {
+        ...options,
+        name: request.name ?? undefined,
+        command: request.command ?? undefined,
+        args: request.args,
+        env: request.env,
+      };
+      if (!request.wrap) return manager.createTerminal(effective);
+      const command = effective.command ?? resolveDefaultTerminalShell({ env: options.baseEnv });
+      const launch = applyLaunchWrap({ command, args: effective.args }, request.wrap);
+      return manager.createTerminal({ ...effective, ...launch });
     },
   };
 }
