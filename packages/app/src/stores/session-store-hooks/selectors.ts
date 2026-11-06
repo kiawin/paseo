@@ -2,6 +2,7 @@ import equal from "fast-deep-equal";
 import {
   buildWorkspaceStructure,
   type WorkspaceSort,
+  type WorkspaceStructureOptions,
   type WorkspaceStructure,
   type WorkspaceStructureProject,
 } from "@/projects/workspace-structure";
@@ -168,6 +169,7 @@ export function selectWorkspaceStructure(
   state: SessionsSnapshot,
   serverIds: readonly string[],
   workspaceSort?: WorkspaceSort,
+  options?: WorkspaceStructureOptions,
 ): WorkspaceStructure {
   const sessions: Array<{
     serverId: string;
@@ -194,12 +196,13 @@ export function selectWorkspaceStructure(
     return EMPTY_WORKSPACE_STRUCTURE;
   }
 
-  return buildWorkspaceStructure({ sessions, workspaceSort });
+  return buildWorkspaceStructure({ sessions, workspaceSort, ...options });
 }
 
 export function createWorkspaceStructureSelector(
   serverIds: readonly string[],
   workspaceSort?: WorkspaceSort,
+  options?: WorkspaceStructureOptions,
 ): (state: SessionsSnapshot) => WorkspaceStructure {
   let previousInputs: Array<{
     workspaces: Map<string, WorkspaceDescriptor> | undefined;
@@ -225,7 +228,7 @@ export function createWorkspaceStructureSelector(
     }
 
     previousInputs = inputs;
-    const next = selectWorkspaceStructure(state, serverIds, workspaceSort);
+    const next = selectWorkspaceStructure(state, serverIds, workspaceSort, options);
     const previousByKey = new Map(
       previousStructure?.projects.map((project) => [project.viewKey, project]),
     );

@@ -486,6 +486,7 @@ test.describe("Sidebar project and host filtering", () => {
           "Show",
           "Project",
           "Show background",
+          "Show hidden projects",
         ]);
         await closeSidebarDisplayPreferences(page);
 

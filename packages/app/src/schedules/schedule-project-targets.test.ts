@@ -30,6 +30,7 @@ function makeHost(overrides: Partial<ProjectSummary["hosts"][number]>) {
     workspaceCount: 0,
     worktreeSupport: "supported" as const,
     workspaces: [],
+    hidden: false,
     ...overrides,
   };
 }

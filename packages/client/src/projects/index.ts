@@ -42,6 +42,8 @@ export type PaseoProjectRemoveResult =
 
 export interface PaseoProjectActions {
   list(options?: PaseoProjectListOptions): Promise<PaseoProjectListResult>;
+  /** Controls sidebar visibility for the project and its workspaces. Requires projectHidden. */
+  setHidden(projectId: string, hidden: boolean): Promise<void>;
   subscribe(handler: PaseoProjectUpdateHandler): () => void;
   /** Registers a directory on the host as a project. */
   add(cwd: string, options?: PaseoRequestOptions): Promise<PaseoProject>;
@@ -69,6 +71,7 @@ export function createProjectActions(input: {
   const { client, subscribeEvent } = input;
   return {
     list: (options) => client.listProjects(options),
+    setHidden: (projectId, hidden) => client.setProjectHidden(projectId, hidden),
     subscribe: (handler) =>
       subscribeEvent("project.update", (message) => {
         if (message.type === "project.update") handler(message.payload);

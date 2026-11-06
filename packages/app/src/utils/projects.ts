@@ -40,6 +40,8 @@ export interface ProjectHostEntry {
   githubRuntime?: WorkspaceDescriptor["githubRuntime"];
   customIconRevision?: string | null;
   worktreeLocation?: WorktreeLocation | null;
+  /** Left out of the sidebar's project list on this host. */
+  hidden: boolean;
   iconRevision?: string;
 }
 
@@ -113,6 +115,7 @@ interface HostGroup {
   workspaces: WorkspaceDescriptor[];
   customIconRevision?: string | null;
   worktreeLocation?: WorktreeLocation | null;
+  hidden: boolean;
   iconRevision?: string;
   // The project record exists before its first workspace. Keep its editable
   // root at the project boundary instead of deriving it from child rows.
@@ -129,6 +132,15 @@ interface ProjectGroup {
   projectName: string;
   projectCustomName: string | null;
   hostsByServerId: Map<string, HostGroup>;
+}
+
+function hostProjectSettings(
+  metadata: ProjectDescriptor | undefined,
+): Pick<HostGroup, "worktreeLocation" | "hidden"> {
+  return {
+    worktreeLocation: metadata?.projectWorktreeLocation ?? null,
+    hidden: metadata?.projectHidden ?? false,
+  };
 }
 
 function buildHostProjectEntries(hosts: ProjectHost[]): HostProjectListItem[] {
@@ -197,6 +209,7 @@ function toHostEntry(group: HostGroup): ProjectHostEntry {
     githubRuntime: canonical?.githubRuntime,
     customIconRevision: canonical?.projectCustomIconRevision ?? group.customIconRevision,
     worktreeLocation: group.worktreeLocation ?? null,
+    hidden: group.hidden,
     iconRevision: group.iconRevision,
   };
 }
@@ -266,7 +279,7 @@ function addHostProjects(
         workspaces: [],
         customIconRevision: placement.customIconRevision,
         worktreeSupport: placement.worktreeSupport,
-        worktreeLocation: metadata?.projectWorktreeLocation ?? null,
+        ...hostProjectSettings(metadata),
         iconRevision: placement.iconRevision,
         projectRoot: metadata?.projectRootPath ?? "",
       };

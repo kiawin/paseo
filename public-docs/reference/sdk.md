@@ -324,6 +324,7 @@ Events do not include history. After `subscription_restored`, call `list()` agai
 | `add(cwd, options?)`                      | `PaseoProject`             | Registers a directory on the host as a project.                                                |
 | `rename(projectId, customName, options?)` | `{ customName }`           | Sets a custom name. `null` returns to the name Paseo derives.                                  |
 | `remove(projectId, options?)`             | `PaseoProjectRemoveResult` | Removes the project and archives its workspaces.                                               |
+| `setHidden(projectId, hidden)`            | `void`                     | Shows or hides the project and its workspaces. Requires `features.projectHidden`.              |
 
 See [Providers and events](/docs/sdk/providers-and-events#follow-provider-catalog-changes) for explicit event observation and cleanup.
 

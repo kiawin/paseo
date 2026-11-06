@@ -322,6 +322,7 @@ const { subagents } = await agent.providerSubagents.list();
 | `add(cwd, options?)`                      | `PaseoProject`             | 将主机上的一个目录注册为项目。                                         |
 | `rename(projectId, customName, options?)` | `{ customName }`           | 设置自定义名称。`null` 恢复 Paseo 推导出的名称。                       |
 | `remove(projectId, options?)`             | `PaseoProjectRemoveResult` | 移除项目并归档其工作区。                                               |
+| `setHidden(projectId, hidden)`            | `void`                     | 在侧边栏显示或隐藏项目及其工作区。需要 `features.projectHidden`。      |
 
 显式的事件观察和清理见 [Provider 与事件](/docs/sdk/providers-and-events#follow-provider-catalog-changes)。
 
