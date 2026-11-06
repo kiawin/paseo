@@ -1371,6 +1371,7 @@ export const en = {
     },
     display: {
       showBackground: "Show background",
+      showHidden: "Show hidden projects",
       trigger: "Display preferences",
       heading: "Display",
       sort: {
@@ -1492,6 +1493,8 @@ export const en = {
         openFolderFailed: "Couldn't open folder",
         remove: "Remove project",
         removing: "Removing...",
+        hide: "Hide from sidebar",
+        show: "Show in sidebar",
       },
       confirmations: {
         removeTitle: "Remove project?",
@@ -1516,6 +1519,9 @@ export const en = {
         hostDisconnected: "Host is not connected",
         removeFailed: "Failed to remove some workspaces",
         updateHostToRemove: "Update the host to remove projects.",
+        hidden: "{{projectName}} is hidden. Show it again in Settings → Projects.",
+        hideFailed: "Couldn't hide the project",
+        showFailed: "Couldn't show the project",
       },
       empty: {
         title: "No projects yet",
@@ -2930,6 +2936,11 @@ export const en = {
     projectList: {
       hostLoadFailed: "Couldn't load projects from host {{hostName}}: {{message}}",
       editProject: "Edit {{projectName}}",
+      hiddenTitle: "Hidden from sidebar",
+      hiddenInfo:
+        "These projects and their workspaces are left out of the sidebar. They still open from search, links and plugins.",
+      show: "Show",
+      showProject: "Show {{projectName}} in the sidebar",
     },
     groupInfo: "About {{title}}",
     sections: {

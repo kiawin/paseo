@@ -51,9 +51,15 @@ import ExternalLink from "lucide-react-native/icons/external-link";
 import Settings from "lucide-react-native/icons/settings";
 import Plus from "lucide-react-native/icons/plus";
 import Trash2 from "lucide-react-native/icons/trash";
+import Eye from "lucide-react-native/icons/eye";
+import EyeOff from "lucide-react-native/icons/eye-off";
 import { DraggableList, type DraggableRenderItemInfo } from "./draggable-list";
 import type { DraggableListDragHandleProps } from "./draggable-list.types";
-import { useHosts, useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
+import {
+  getHostRuntimeStore,
+  useHosts,
+  useHostRuntimeConnectionStatus,
+} from "@/runtime/host-runtime";
 import type { PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
 import {
   useSidebarWorkspacePinController,
@@ -188,6 +194,14 @@ const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const ThemedPlus = withUnistyles(Plus);
 const ThemedTrash2 = withUnistyles(Trash2);
 const ThemedSettings = withUnistyles(Settings);
+const ThemedEye = withUnistyles(Eye);
+const ThemedEyeOff = withUnistyles(EyeOff);
+
+/** Hide or show again; `hidden` is whether the row is hidden now, which picks the label. */
+interface ProjectVisibilityAction {
+  hidden: boolean;
+  onSelect: () => void;
+}
 
 const foregroundColorMapping = (theme: Theme) => ({
   color: theme.colors.foreground,
@@ -281,6 +295,8 @@ interface ProjectHeaderRowProps {
   menuController: ReturnType<typeof useContextMenu> | null;
   onRemoveProject?: () => void;
   removeProjectStatus?: "idle" | "pending";
+  /** Absent when a host behind the row predates hiding projects. */
+  visibilityAction?: ProjectVisibilityAction;
   dragHandleProps?: DraggableListDragHandleProps;
 }
 
@@ -463,6 +479,9 @@ function ProjectRowTrailingActions({
 
 const trash2LeadingIcon = <ThemedTrash2 size={14} uniProps={foregroundMutedColorMapping} />;
 const settingsLeadingIcon = <ThemedSettings size={14} uniProps={foregroundMutedColorMapping} />;
+const eyeOffLeadingIcon = <ThemedEyeOff size={14} uniProps={foregroundMutedColorMapping} />;
+const eyeLeadingIcon = <ThemedEye size={14} uniProps={foregroundMutedColorMapping} />;
+const hiddenMarkIcon = <ThemedEyeOff size={12} uniProps={foregroundMutedColorMapping} />;
 const openInNewWindowLeadingIcon = (
   <ThemedExternalLink size={14} uniProps={foregroundMutedColorMapping} />
 );
@@ -473,12 +492,14 @@ function ProjectMenuItems({
   projectPath,
   onRemoveProject,
   removeProjectStatus,
+  visibilityAction,
 }: {
   projectViewKey: string;
   settingsTarget: { serverId: string; projectId: string } | null;
   projectPath: string;
   onRemoveProject: () => void;
   removeProjectStatus: "idle" | "pending" | "success";
+  visibilityAction?: ProjectVisibilityAction;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -525,6 +546,17 @@ function ProjectMenuItems({
         path={projectPath}
         testID={`sidebar-project-menu-open-folder-${projectViewKey}`}
       />
+      {visibilityAction ? (
+        <ContextMenuItem
+          testID={`sidebar-project-menu-${visibilityAction.hidden ? "show" : "hide"}-${projectViewKey}`}
+          leading={visibilityAction.hidden ? eyeLeadingIcon : eyeOffLeadingIcon}
+          onSelect={visibilityAction.onSelect}
+        >
+          {visibilityAction.hidden
+            ? t("sidebar.project.actions.show")
+            : t("sidebar.project.actions.hide")}
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuItem
         testID={`sidebar-project-menu-remove-${projectViewKey}`}
         leading={trash2LeadingIcon}
@@ -786,6 +818,40 @@ function NewWorkspaceGhostRow({
   );
 }
 
+function ProjectRowTitle({
+  displayName,
+  visibilityAction,
+  projectViewKey,
+  isTouchSizing,
+  chevron,
+}: {
+  displayName: string;
+  visibilityAction?: ProjectVisibilityAction;
+  projectViewKey: string;
+  isTouchSizing: boolean;
+  chevron: "expand" | "collapse" | null;
+}) {
+  return (
+    <View style={styles.projectTitleGroup}>
+      <Text
+        style={[sidebarGroupStyles.name, visibilityAction?.hidden && styles.projectTitleHidden]}
+        numberOfLines={1}
+      >
+        {displayName}
+      </Text>
+      {visibilityAction?.hidden ? (
+        <View testID={`sidebar-project-hidden-mark-${projectViewKey}`}>{hiddenMarkIcon}</View>
+      ) : null}
+      {isTouchSizing && chevron !== null ? (
+        <SidebarInlineChevron
+          collapsed={chevron === "expand"}
+          testID={`sidebar-project-chevron-${projectViewKey}`}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function ProjectHeaderRow({
   project,
   displayName,
@@ -805,6 +871,7 @@ function ProjectHeaderRow({
   menuController,
   onRemoveProject,
   removeProjectStatus = "idle",
+  visibilityAction,
   dragHandleProps,
 }: ProjectHeaderRowProps) {
   const [isHovered, setIsHovered] = useState(false);
@@ -888,17 +955,13 @@ function ProjectHeaderRow({
           isArchiving={isArchiving}
         />
 
-        <View style={styles.projectTitleGroup}>
-          <Text style={sidebarGroupStyles.name} numberOfLines={1}>
-            {displayName}
-          </Text>
-          {isTouchSizing && chevron !== null ? (
-            <SidebarInlineChevron
-              collapsed={chevron === "expand"}
-              testID={`sidebar-project-chevron-${project.viewKey}`}
-            />
-          ) : null}
-        </View>
+        <ProjectRowTitle
+          displayName={displayName}
+          visibilityAction={visibilityAction}
+          projectViewKey={project.viewKey}
+          isTouchSizing={isTouchSizing}
+          chevron={chevron}
+        />
       </View>
       <ProjectRowTrailingActions
         projectViewKey={project.viewKey}
@@ -980,6 +1043,7 @@ function ProjectHeaderRow({
           projectPath={projectPath}
           onRemoveProject={onRemoveProject}
           removeProjectStatus={removeProjectStatus}
+          visibilityAction={visibilityAction}
         />
       </ContextMenuContent>
     </ContextMenu>
@@ -1791,6 +1855,49 @@ function ProjectBlock({
     hosts: project.hosts,
   });
 
+  const { t } = useTranslation();
+  const toast = useToast();
+  const projectServerIds = useMemo(
+    () => project.hosts.map((host) => host.serverId),
+    [project.hosts],
+  );
+  const supportsHidingByServerId = useHostFeatureMap(projectServerIds, "projectHidden");
+  const canHideProject =
+    project.hosts.length > 0 &&
+    project.hosts.every((host) => supportsHidingByServerId.get(host.serverId) === true);
+  // Only listed while "Show hidden" is on. A row whose hosts disagree is shown, so it reads as shown.
+  const isProjectHidden =
+    project.hosts.length > 0 && project.hosts.every((host) => host.hidden === true);
+  const handleToggleProjectHidden = useCallback(() => {
+    const hidden = !isProjectHidden;
+    // The row stands for this project on every host it is on, so the change applies to each.
+    void Promise.all(
+      project.hosts.map(async (host) => {
+        const client = getHostRuntimeStore().getClient(host.serverId);
+        if (!client) throw new Error(t("sidebar.project.toasts.hostDisconnected"));
+        await client.setProjectHidden(host.projectId, hidden);
+      }),
+    )
+      .then(() => {
+        if (!hidden) return null;
+        return toast.show(t("sidebar.project.toasts.hidden", { projectName: displayName }), {
+          variant: "success",
+        });
+      })
+      .catch((error) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t(hidden ? "sidebar.project.toasts.hideFailed" : "sidebar.project.toasts.showFailed"),
+        );
+      });
+  }, [displayName, isProjectHidden, project.hosts, t, toast]);
+  const visibilityAction = useMemo<ProjectVisibilityAction | undefined>(
+    () =>
+      canHideProject ? { hidden: isProjectHidden, onSelect: handleToggleProjectHidden } : undefined,
+    [canHideProject, handleToggleProjectHidden, isProjectHidden],
+  );
+
   const handleToggleCollapsed = useCallback(() => {
     if (collapsed) groupReveal.expanding();
     onToggleCollapsed(project.viewKey);
@@ -1892,6 +1999,7 @@ function ProjectBlock({
         menuController={null}
         onRemoveProject={handleRemoveProject}
         removeProjectStatus={isRemovingProject ? "pending" : "idle"}
+        visibilityAction={visibilityAction}
         dragHandleProps={dragHandleProps}
       />
 
@@ -2769,6 +2877,7 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     minWidth: 0,
   },
+  projectTitleHidden: { opacity: 0.6 },
   projectActionButton: {
     flexDirection: "row",
     alignItems: "center",
