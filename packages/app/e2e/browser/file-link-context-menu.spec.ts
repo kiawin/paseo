@@ -41,6 +41,10 @@ function linkMenu(page: Page) {
   return page.getByTestId("markdown-link-menu");
 }
 
+function assistantLinkMenu(page: Page) {
+  return page.getByTestId("assistant-link-context-menu");
+}
+
 function selectedTreeRow(page: Page) {
   return page.locator('[data-testid^="file-explorer-row-"][aria-selected="true"]');
 }
@@ -92,9 +96,13 @@ test("links in chat and file tabs offer file actions and reveal the file in File
     await dismissMenu(page);
 
     await replyLink(page, "website").click({ button: "right" });
-    await expectMenuItems(page, ["Open in default browser", "Copy link"]);
+    await expect(assistantLinkMenu(page)).toBeVisible();
+    await expect(page.getByTestId("assistant-link-open-in-browser")).toBeVisible();
+    await expect(page.getByTestId("assistant-link-copy")).toBeVisible();
+    await expect(page.getByTestId("assistant-link-open-in-paseo")).toHaveCount(0);
     await screenshot(page, "chat-web-link-menu");
-    await dismissMenu(page);
+    await page.keyboard.press("Escape");
+    await expect(assistantLinkMenu(page)).toHaveCount(0);
 
     // A bare name is looked up while the menu is open; acting on one that matches nothing says so.
     await replyLink(page, "gone.md").click({ button: "right" });

@@ -1,6 +1,10 @@
 import { memo, useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { EnrichedMarkdownText, type LinkLongPressEvent, type LinkPressEvent } from "react-native-enriched-markdown";
+import {
+  EnrichedMarkdownText,
+  type LinkLongPressEvent,
+  type LinkPressEvent,
+} from "react-native-enriched-markdown";
 import { withUnistyles } from "react-native-unistyles";
 import {
   classifyAssistantFileLink,
@@ -14,8 +18,9 @@ import { matchCommandLink, useAgentCommandHints, type CommandHints } from "@/age
 import { useForgeShorthand } from "@/git/forge-shorthand";
 import { classifyLink } from "@getpaseo/protocol/link-classification";
 import { pluginOverviewUrl } from "@getpaseo/protocol/plugin-overview";
-import { openExternalUrl } from "@/utils/open-external-url";
 import { useOptionalToast } from "@/contexts/toast-context";
+import { useOpenLink } from "@/plugins/use-open-link";
+import { openInternalLink } from "@/navigation/open-internal-link";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
 import type { Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
@@ -156,7 +161,13 @@ type ReadMarkdownLink =
 /** The text view, with the long press its menu needs on native. */
 function MarkdownText(props: ComponentProps<typeof ThemedMarkdown> & { markdown: string }) {
   const longPress = useLinkMenuLongPress(props.markdown);
-  return <ThemedMarkdown {...longPress} {...props} onLinkLongPress={props.onLinkLongPress ?? longPress.onLinkLongPress} />;
+  return (
+    <ThemedMarkdown
+      {...longPress}
+      {...props}
+      onLinkLongPress={props.onLinkLongPress ?? longPress?.onLinkLongPress}
+    />
+  );
 }
 
 function resolveHostImageContext(
@@ -201,6 +212,7 @@ const MarkdownPart = memo(function MarkdownPart({
     useState<ReadonlySet<string>>(EMPTY_REMOTE_IMAGES);
   const environment = useAssistantFileLinkEnvironment();
   const actions = useAssistantFileLinkActions();
+  const openAgentLink = useOpenLink();
   const openForgeLink = useOpenLink("forge");
   const workspaceForgeShorthand = useForgeShorthand();
   const activeForgeShorthand = forgeShorthand ? workspaceForgeShorthand : null;
@@ -248,9 +260,14 @@ const MarkdownPart = memo(function MarkdownPart({
       void openForgeLink(forgeUrl);
       return;
     }
+    const classified = classifyLink(event.url);
+    if (classified.kind === "internal") {
+      openInternalLink(classified.target);
+      return;
+    }
     const link = readLink(event);
     if (link.kind === "web") {
-      void openExternalUrl(link.url).catch((error) => {
+      void openAgentLink(link.url).catch((error) => {
         console.warn("[MarkdownRenderer] Failed to open external URL", error);
         toast?.error(t("workspace.linkActions.openFailed"));
       });
@@ -265,7 +282,6 @@ const MarkdownPart = memo(function MarkdownPart({
     openLinkMenu(event.url, event);
   });
   const describeLink = useStableEvent((pressed: LinkPressEvent): LinkMenuSubject | null => {
-    const link = readLink(pressed);
     const { serverId, workspaceId, workspaceRoot } = environment;
     const workspace =
       !httpsOnly && serverId && workspaceRoot ? { serverId, workspaceId, workspaceRoot } : null;
@@ -274,6 +290,20 @@ const MarkdownPart = memo(function MarkdownPart({
       if (classified.kind === "block") return null;
       return { kind: "link", linkKind: classified.kind, url: classified.url, workspace };
     };
+    const classified = classifyLink(pressed.url);
+    const assistantFileLink = classifyAssistantFileLink(pressed.url, {
+      workspaceRoot: environment.workspaceRoot,
+    });
+    const isAssistantFileLink =
+      assistantFileLink?.kind === "directFile" ||
+      assistantFileLink?.kind === "ambiguousFileCandidate";
+    if (
+      classified.kind === "internal" ||
+      (classified.kind === "external-protocol" && !isAssistantFileLink)
+    ) {
+      return describeUrl(pressed.url);
+    }
+    const link = readLink(pressed);
     if (link.kind === "web") return describeUrl(link.url);
     if (link.kind !== "source") return null;
     const inspection = actions.inspect(link.source);
