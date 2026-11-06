@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectHostEntry, ProjectSummary, WorkspaceSummary } from "@/utils/projects";
 import type { ProjectHostError, UseProjectsResult } from "@/hooks/use-projects";
 
-const { projectsState } = vi.hoisted(() => ({
+const { projectsState, setProjectHidden, toastError } = vi.hoisted(() => ({
   projectsState: {
     current: {
       projects: [],
@@ -18,6 +18,8 @@ const { projectsState } = vi.hoisted(() => ({
       refetch: vi.fn(),
     } as UseProjectsResult,
   },
+  setProjectHidden: vi.fn(async () => {}),
+  toastError: vi.fn(),
 }));
 
 vi.mock("react-native", async (importOriginal) => {
@@ -150,6 +152,50 @@ vi.mock("@/projects/icons", () => ({
   useProjectIcons: () => new Map(),
 }));
 
+vi.mock("@/runtime/host-runtime", () => ({
+  getHostRuntimeStore: () => ({
+    getHosts: () => [],
+    getSnapshot: () => null,
+    subscribeAll: () => () => {},
+    subscribeHostList: () => () => {},
+    acquireDirectoryDemand: () => () => {},
+  }),
+  useHostRuntimeClient: () => ({ setProjectHidden }),
+}));
+
+vi.mock("@/contexts/toast-context", () => ({
+  useToast: () => ({ show: vi.fn(), copied: vi.fn(), error: toastError }),
+}));
+
+vi.mock("@/components/settings/headings/settings-section", () => ({
+  SettingsSection: ({
+    title,
+    testID,
+    children,
+  }: {
+    title: string;
+    testID?: string;
+    children?: React.ReactNode;
+  }) => React.createElement("section", { "data-testid": testID }, title, children),
+}));
+
+vi.mock("@/components/ui/button", () => ({
+  Button: ({
+    children,
+    onPress,
+    testID,
+  }: {
+    children?: React.ReactNode;
+    onPress?: () => void;
+    testID?: string;
+  }) =>
+    React.createElement(
+      "button",
+      { type: "button", "data-testid": testID, onClick: () => onPress?.() },
+      children,
+    ),
+}));
+
 import { i18n } from "@/i18n/i18next";
 import ProjectsScreen from "./projects-screen";
 
@@ -179,6 +225,7 @@ function hostEntry(overrides: Partial<ProjectHostEntry> = {}): ProjectHostEntry 
     workspaceCount: 1,
     worktreeSupport: "supported" as const,
     workspaces: [workspaceSummary()],
+    hidden: false,
     ...overrides,
   };
 }
@@ -230,6 +277,8 @@ describe("ProjectsScreen", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     setProjectsState({});
+    setProjectHidden.mockClear();
+    toastError.mockClear();
   });
 
   afterEach(() => {
@@ -362,6 +411,59 @@ describe("ProjectsScreen", () => {
 
     expect(container?.textContent).not.toContain("Host A");
     expect(container?.textContent).toContain("Host B");
+  });
+
+  it("lists hidden projects in their own section, apart from the shown ones", () => {
+    setProjectsState({
+      projects: [
+        project({
+          viewKey: "shown",
+          hosts: [hostEntry({ projectId: "project-shown", projectName: "Shown" })],
+        }),
+        project({
+          viewKey: "bot",
+          hosts: [hostEntry({ projectId: "project-bot", projectName: "Bot", hidden: true })],
+        }),
+      ],
+    });
+
+    render();
+
+    const hiddenSection = container?.querySelector('[data-testid="projects-hidden"]');
+    expect(hiddenSection?.textContent).toContain("Hidden from sidebar");
+    expect(hiddenSection?.textContent).toContain("Bot");
+    expect(hiddenSection?.textContent).not.toContain("Shown");
+    expect(container?.querySelector('[data-testid="project-show-shown"]')).toBeNull();
+  });
+
+  it("shows a hidden project again from its Show button", () => {
+    setProjectsState({
+      projects: [
+        project({
+          viewKey: "bot",
+          hosts: [hostEntry({ projectId: "project-bot", projectName: "Bot", hidden: true })],
+        }),
+      ],
+    });
+
+    const onOpenProject = vi.fn();
+    render("host-a", onOpenProject);
+
+    const show = container?.querySelector<HTMLElement>('[data-testid="project-show-bot"]');
+    act(() => {
+      show?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(setProjectHidden).toHaveBeenCalledWith("project-bot", false);
+    expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it("leaves out the hidden section when no project is hidden", () => {
+    setProjectsState({ projects: [project()] });
+
+    render();
+
+    expect(container?.querySelector('[data-testid="projects-hidden"]')).toBeNull();
   });
 
   it("does not include the word 'checkout' anywhere in the rendered tree", () => {

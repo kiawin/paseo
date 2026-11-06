@@ -441,6 +441,7 @@ export const INBOUND_SCOPE_CHECKERS: {
   "fs.transfer.cancel": "unrestricted",
   "agent.context.usage.request": loc,
   "workspace.agentTools.set.request": loc,
+  "project.hidden.set.request": loc,
   "project.worktree.location.set.request": (msg, ctx) =>
     checkTypedLocation(
       {
@@ -891,6 +892,7 @@ const OUTBOUND_FILTERS: {
   "fs.transfer.cancel": "unrestricted",
   "agent.context.usage.response": "unrestricted",
   "workspace.agentTools.set.response": "unrestricted",
+  "project.hidden.set.response": "unrestricted",
   "project.worktree.location.set.response": "unrestricted",
   "workspace.worktree.remove.response": "unrestricted",
   "note.list.response": "unrestricted",

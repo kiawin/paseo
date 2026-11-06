@@ -6,6 +6,8 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import CircleX from "lucide-react-native/icons/circle-x";
+import Eye from "lucide-react-native/icons/eye";
+import EyeOff from "lucide-react-native/icons/eye-off";
 import ExternalLink from "lucide-react-native/icons/external-link";
 import Settings from "lucide-react-native/icons/settings";
 import Trash2 from "lucide-react-native/icons/trash";
@@ -46,6 +48,8 @@ import { getDesktopHost } from "@/desktop/host";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
 import type { StatusBucket } from "@/hooks/sidebar-status-view-model";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
+import { useHostFeatureMap } from "@/runtime/host-features";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useRemoveProject } from "@/projects/use-remove-project";
 import { densityIconBox, densityIconProps } from "@/styles/density";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
@@ -58,6 +62,8 @@ import { useSidebarModelStores } from "./model-provider";
 import { resolveNoProjectCreateServerId } from "./projection";
 import type { CreateTarget, Fold, Header, Mark, ProjectHeaderMenu } from "./types";
 
+const ThemedEye = withUnistyles(Eye);
+const ThemedEyeOff = withUnistyles(EyeOff);
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedTrash2 = withUnistyles(Trash2);
 const ThemedSettings = withUnistyles(Settings);
@@ -91,6 +97,8 @@ const waitingGroupIconProps = densityIconProps("sm", (theme) => ({
   color: getStatusDotColor({ theme, bucket: "waiting" }) ?? undefined,
 }));
 
+const showProjectIcon = <ThemedEye size={14} uniProps={foregroundMutedColorMapping} />;
+const hideProjectIcon = <ThemedEyeOff size={14} uniProps={foregroundMutedColorMapping} />;
 const trash2LeadingIcon = <ThemedTrash2 size={14} uniProps={foregroundMutedColorMapping} />;
 const settingsLeadingIcon = <ThemedSettings size={14} uniProps={foregroundMutedColorMapping} />;
 const openInNewWindowLeadingIcon = (
@@ -377,7 +385,7 @@ function GroupHeaderWithMenu({
         testID={`sidebar-project-context-menu-${menu.viewKey}`}
       >
         <ProjectMenuItems
-          projectViewKey={menu.viewKey}
+          menu={menu}
           settingsTarget={settingsTarget}
           projectPath={projectPath}
           onRemoveProject={removeProject}
@@ -518,6 +526,8 @@ function GroupHeaderBody({
   const showTrailingChevron =
     header.chevron === "trailing" || (header.chevron === "adaptive" && !isTouchSizing);
   const hasTrailingActions = create !== null || showTrailingChevron;
+  const projectHosts = header.menu?.hosts;
+  const projectHidden = Boolean(projectHosts?.length && projectHosts.every((host) => host.hidden === true));
 
   let createAccessibilityLabel = "";
   if (create) {
@@ -539,9 +549,12 @@ function GroupHeaderBody({
           />
         ) : null}
         <View style={styles.titleGroup}>
-          <Text style={sidebarGroupStyles.name} numberOfLines={1}>
+          <Text style={[sidebarGroupStyles.name, projectHidden && styles.projectTitleHidden]} numberOfLines={1}>
             {header.title}
           </Text>
+          {projectHidden ? (
+            <View testID={`sidebar-project-hidden-mark-${header.menu?.viewKey}`}><ThemedEyeOff size={12} /></View>
+          ) : null}
           {showInlineChevron ? (
             <SidebarInlineChevron
               collapsed={header.collapsed}
@@ -623,13 +636,13 @@ function StatusBucketIcon({ bucket }: { bucket: StatusBucket }) {
 }
 
 function ProjectMenuItems({
-  projectViewKey,
+  menu,
   settingsTarget,
   projectPath,
   onRemoveProject,
   removeProjectStatus,
 }: {
-  projectViewKey: string;
+  menu: ProjectHeaderMenu;
   settingsTarget: { serverId: string; projectId: string } | null;
   projectPath: string;
   onRemoveProject: () => void;
@@ -638,6 +651,23 @@ function ProjectMenuItems({
   const { t } = useTranslation();
   const toast = useToast();
   const localDaemonServerId = useLocalDaemonServerId();
+  const { viewKey: projectViewKey, hosts } = menu;
+  const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
+  const supportedByHost = useHostFeatureMap(serverIds, "projectHidden");
+  const supported = hosts.length > 0 && hosts.every((host) => supportedByHost.get(host.serverId));
+  const hidden = hosts.length > 0 && hosts.every((host) => host.hidden === true);
+  const toggleVisibility = useCallback(() => {
+    void Promise.all(hosts.map(async (host) => {
+      const client = getHostRuntimeStore().getClient(host.serverId);
+      if (!client) throw new Error(t("sidebar.project.toasts.hostDisconnected"));
+      await client.setProjectHidden(host.projectId, !hidden);
+    })).then(() => {
+      if (hidden) return null;
+      return toast.show(t("sidebar.project.toasts.hidden", { projectName: menu.projectName }), { variant: "success" });
+    }).catch((error) => {
+      toast.error(error instanceof Error ? error.message : t(hidden ? "sidebar.project.toasts.showFailed" : "sidebar.project.toasts.hideFailed"));
+    });
+  }, [hidden, hosts, menu.projectName, t, toast]);
   const handleOpenProjectSettings = useCallback(() => {
     if (!settingsTarget) return;
     router.navigate(buildProjectSettingsRoute(settingsTarget.serverId, settingsTarget.projectId));
@@ -680,6 +710,15 @@ function ProjectMenuItems({
         path={projectPath}
         testID={`sidebar-project-menu-open-folder-${projectViewKey}`}
       />
+      {supported ? (
+        <ContextMenuItem
+          testID={`sidebar-project-menu-${hidden ? "show" : "hide"}-${projectViewKey}`}
+          leading={hidden ? showProjectIcon : hideProjectIcon}
+          onSelect={toggleVisibility}
+        >
+          {t(hidden ? "sidebar.project.actions.show" : "sidebar.project.actions.hide")}
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuItem
         testID={`sidebar-project-menu-remove-${projectViewKey}`}
         leading={trash2LeadingIcon}
@@ -703,6 +742,7 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
     justifyContent: "space-between",
   },
+  projectTitleHidden: { opacity: 0.6 },
   groupHeaderDragging: {
     backgroundColor: theme.colors.surfaceSidebarSelected,
     borderWidth: 1,

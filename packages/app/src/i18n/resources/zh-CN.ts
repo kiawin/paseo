@@ -1429,6 +1429,7 @@ export const zhCN: TranslationResources = {
     },
     display: {
       showBackground: "显示后台工作区",
+      showHidden: "显示已隐藏的项目",
       trigger: "显示偏好",
       heading: "显示",
       sort: {
@@ -1556,6 +1557,8 @@ export const zhCN: TranslationResources = {
         openFolderFailed: "无法打开文件夹",
         remove: "移除项目",
         removing: "正在移除...",
+        hide: "从侧边栏隐藏",
+        show: "在侧边栏中显示",
       },
       confirmations: {
         removeTitle: "移除项目？",
@@ -1585,6 +1588,9 @@ export const zhCN: TranslationResources = {
         hostDisconnected: "主机未连接",
         removeFailed: "部分工作区移除失败",
         updateHostToRemove: "更新主机以移除项目。",
+        hidden: "已隐藏 {{projectName}}。可在 设置 → 项目 中重新显示。",
+        hideFailed: "无法隐藏项目",
+        showFailed: "无法显示项目",
       },
       empty: {
         title: "还没有项目",
@@ -3184,6 +3190,10 @@ export const zhCN: TranslationResources = {
     projectList: {
       hostLoadFailed: "无法从主机 {{hostName}} 加载项目：{{message}}",
       editProject: "编辑 {{projectName}}",
+      hiddenTitle: "已从侧边栏隐藏",
+      hiddenInfo: "这些项目及其工作区不会显示在侧边栏中。仍可通过搜索、链接和插件打开。",
+      show: "显示",
+      showProject: "在侧边栏中显示 {{projectName}}",
     },
     groupInfo: "关于 {{title}}",
     sections: {

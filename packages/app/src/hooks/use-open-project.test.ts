@@ -100,6 +100,7 @@ describe("openProjectDirectly", () => {
           projectKind: "git",
           projectRootPath: PROJECT_PATH,
           projectWorktreeLocation: null,
+          projectHidden: false,
         },
       },
     ]);
@@ -197,6 +198,7 @@ describe("cloneGithubProjectDirectly", () => {
           projectKey: null,
           projectCustomIconRevision: null,
           projectWorktreeLocation: null,
+          projectHidden: false,
         },
       },
     ]);
