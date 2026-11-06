@@ -9,29 +9,27 @@ import {
 import { useTranslation } from "react-i18next";
 import type { PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import {
-  Bot,
-  Captions,
-  ChevronDown,
-  ChevronRight,
-  Circle,
-  CircleCheck,
-  CircleDashed,
-  Clock,
-  Diff,
-  EyeOff,
-  Folder,
-  GitBranch,
-  GitPullRequest,
-  Globe,
-  HeartPulse,
-  Hourglass,
-  List,
-  Server,
-  Settings2,
-  Tag,
-  Type,
-} from "lucide-react-native";
+import Bot from "lucide-react-native/icons/bot";
+import Captions from "lucide-react-native/icons/captions";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Circle from "lucide-react-native/icons/circle";
+import CircleCheck from "lucide-react-native/icons/circle-check";
+import CircleDashed from "lucide-react-native/icons/circle-dashed";
+import Clock from "lucide-react-native/icons/clock";
+import Diff from "lucide-react-native/icons/diff";
+import EyeOff from "lucide-react-native/icons/eye-off";
+import Folder from "lucide-react-native/icons/folder";
+import GitBranch from "lucide-react-native/icons/git-branch";
+import GitPullRequest from "lucide-react-native/icons/git-pull-request";
+import Globe from "lucide-react-native/icons/globe";
+import HeartPulse from "lucide-react-native/icons/heart-pulse";
+import Hourglass from "lucide-react-native/icons/hourglass";
+import List from "lucide-react-native/icons/list";
+import Server from "lucide-react-native/icons/server";
+import Settings2 from "lucide-react-native/icons/settings-2";
+import Tag from "lucide-react-native/icons/tag";
+import Type from "lucide-react-native/icons/type";
 import {
   MenuItem,
   MenuRoot,
@@ -462,6 +460,14 @@ export function SidebarDisplayPreferencesMenu(): ReactElement {
             onSelect={preferences.toggleBackground}
           >
             {t("sidebar.display.showBackground")}
+          </MenuItem>
+          <MenuItem
+            selected={preferences.showHidden}
+            closeOnSelect={false}
+            onSelect={preferences.toggleHidden}
+            testID="sidebar-display-show-hidden"
+          >
+            {t("sidebar.display.showHidden")}
           </MenuItem>
         </MenuSurface>
       </MenuRoot>
