@@ -19,6 +19,7 @@ import {
 } from "react-native-enriched-markdown";
 import { withUnistyles } from "react-native-unistyles";
 import {
+  classifyAssistantFileLink,
   useAssistantFileLinkActions,
   useAssistantFileLinkEnvironment,
   type AssistantFileLinkSource,
@@ -27,13 +28,12 @@ import { useStableEvent } from "@/hooks/use-stable-event";
 import { useLeavePluginOverlay } from "@/plugins/overlay-leave";
 import { matchCommandLink, useAgentCommandHints, type CommandHints } from "@/agent-commands";
 import { useForgeShorthand } from "@/git/forge-shorthand";
-import { useOpenForgeLink } from "@/utils/use-link-behavior";
-import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { classifyLink } from "@getpaseo/protocol/link-classification";
 import { pluginOverviewUrl } from "@getpaseo/protocol/plugin-overview";
-import { openExternalUrl } from "@/utils/open-external-url";
 import type { MarkdownMatcherPattern } from "@/markdown-matchers/pattern";
 import { useOptionalToast } from "@/contexts/toast-context";
+import { useOpenLink } from "@/plugins/use-open-link";
+import { openInternalLink } from "@/navigation/open-internal-link";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
 import type { Theme } from "@/styles/theme";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -403,14 +403,8 @@ function MarkdownPartBody({
   const { markdown, imageSources, linkRecognition, linkSource, isBuiltInLink } = source;
   const { builtInLinkPattern } = source;
   const actions = useAssistantFileLinkActions();
-  const workspaceKey =
-    !httpsOnly && environment.serverId && environment.workspaceId
-      ? buildWorkspaceTabPersistenceKey({
-          serverId: environment.serverId,
-          workspaceId: environment.workspaceId,
-        })
-      : null;
-  const openForgeLink = useOpenForgeLink(workspaceKey);
+  const openAgentLink = useOpenLink();
+  const openForgeLink = useOpenLink("forge");
   const { t } = useTranslation();
   const toast = useOptionalToast();
   // Read where the link is drawn: an overlay can open inside the surface that owns the matchers.
@@ -461,12 +455,17 @@ function MarkdownPartBody({
     const forgeUrl =
       !httpsOnly && event.sourceType === "text" ? activeForgeShorthand?.resolve(event.url) : null;
     if (forgeUrl) {
-      openForgeLink(forgeUrl);
+      void openForgeLink(forgeUrl);
+      return;
+    }
+    const classified = classifyLink(event.url);
+    if (!httpsOnly && classified.kind === "internal") {
+      openInternalLink(classified.target);
       return;
     }
     const link = readLink(event);
     if (link.kind === "web") {
-      void openExternalUrl(link.url).catch((error) => {
+      void openAgentLink(link.url).catch((error) => {
         console.warn("[MarkdownRenderer] Failed to open external URL", error);
         toast?.error(t("workspace.linkActions.openFailed"));
       });
@@ -483,7 +482,6 @@ function MarkdownPartBody({
     }
   });
   const describeLink = useStableEvent((pressed: LinkPressEvent): LinkMenuSubject | null => {
-    const link = readLink(pressed);
     const linkWorkspace = resolveLinkMenuWorkspace(environment, httpsOnly);
     const describeUrl = (url: string): LinkMenuSubject | null => {
       const classified = classifyLink(url);
@@ -495,8 +493,22 @@ function MarkdownPartBody({
         workspace: linkWorkspace,
       };
     };
+    const classified = classifyLink(pressed.url);
+    if (!httpsOnly && classified.kind === "internal") return describeUrl(pressed.url);
+    const link = readLink(pressed);
     if (link.kind === "web") return describeUrl(link.url);
     if (link.kind !== "source") return null;
+    if (!httpsOnly && classified.kind === "external-protocol") {
+      const assistantFileLink = classifyAssistantFileLink(pressed.url, {
+        workspaceRoot: environment.workspaceRoot,
+      });
+      if (
+        assistantFileLink?.kind !== "directFile" &&
+        assistantFileLink?.kind !== "ambiguousFileCandidate"
+      ) {
+        return describeUrl(pressed.url);
+      }
+    }
     const inspection = actions.inspect(link.source);
     if (inspection?.kind === "url") return describeUrl(inspection.url);
     if (!inspection || !linkWorkspace) return null;

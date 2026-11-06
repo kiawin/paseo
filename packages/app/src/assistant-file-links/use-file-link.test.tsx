@@ -11,15 +11,25 @@ import { AssistantFileLinkResolverProvider } from "./provider";
 import type { DirectorySuggestionResult } from "./resolver";
 import { useAssistantFileLinkActions, useFileLink } from "./use-file-link";
 import { isElectronRuntime } from "@/desktop/host";
-import { loadAppSettingsFromStorage } from "@/hooks/use-settings";
+import { DEFAULT_APP_SETTINGS, loadAppSettingsFromStorage } from "@/hooks/use-settings";
+import { APP_SETTINGS_QUERY_KEY } from "@/hooks/use-settings/storage";
 import { openExternalUrl } from "@/utils/open-external-url";
 import type { OpenFileDisposition } from "@/workspace/file-open";
+import { useOpenLink } from "@/plugins/use-open-link";
 
 vi.mock("@/utils/open-external-url", () => ({
   openExternalUrl: vi.fn(async () => {}),
 }));
-vi.mock("@/desktop/host", () => ({ isElectronRuntime: vi.fn(() => true) }));
-vi.mock("@/hooks/use-settings", () => ({ loadAppSettingsFromStorage: vi.fn(async () => ({ agentLinkBehavior: "external" })) }));
+
+vi.mock("@/desktop/host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/desktop/host")>()),
+  isElectronRuntime: vi.fn(() => true),
+}));
+
+vi.mock("@/hooks/use-settings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-settings")>()),
+  loadAppSettingsFromStorage: vi.fn(async () => ({ agentLinkBehavior: "external" })),
+}));
 
 const SOURCE = {
   href: "http://dumm.md",
@@ -548,5 +558,86 @@ describe("useFileLink external link routing", () => {
       expect(openExternalUrl).toHaveBeenCalledWith("https://example.com/docs");
     });
     expect(openInBrowserTab).not.toHaveBeenCalled();
+  });
+});
+
+describe("plugin useOpenLink", () => {
+  let queryClient: QueryClient;
+  const openInBrowser = vi.fn();
+
+  beforeEach(() => {
+    queryClient = createQueryClient();
+    openInBrowser.mockClear();
+    vi.mocked(openExternalUrl).mockReset().mockResolvedValue();
+    vi.mocked(isElectronRuntime).mockReturnValue(true);
+  });
+  afterEach(cleanup);
+
+  function settingsWrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  }
+
+  function workspaceWrapper({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <AssistantFileLinkResolverProvider onOpenUrlInBrowserTab={openInBrowser}>
+          {children}
+        </AssistantFileLinkResolverProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  it("honors agent and forge preferences independently and updates after a setting change", async () => {
+    const settings = {
+      ...DEFAULT_APP_SETTINGS,
+      agentLinkBehavior: "in-app",
+      forgeLinkBehavior: "external",
+    } satisfies typeof DEFAULT_APP_SETTINGS;
+    queryClient.setQueryData(APP_SETTINGS_QUERY_KEY, settings);
+    const { result } = renderHook(() => ({ agent: useOpenLink(), forge: useOpenLink("forge") }), {
+      wrapper: workspaceWrapper,
+    });
+    await result.current.agent("https://example.com/agent");
+    await result.current.forge("https://example.com/pr");
+    expect(openInBrowser).toHaveBeenCalledExactlyOnceWith("https://example.com/agent");
+    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith("https://example.com/pr");
+    queryClient.setQueryData(APP_SETTINGS_QUERY_KEY, {
+      ...settings,
+      agentLinkBehavior: "external",
+    });
+    await result.current.agent("https://example.com/changed");
+    expect(openExternalUrl).toHaveBeenLastCalledWith("https://example.com/changed");
+    expect(openInBrowser).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens externally without a containing workspace", async () => {
+    const { result } = renderHook(() => useOpenLink(), { wrapper: settingsWrapper });
+    await result.current("https://example.com");
+    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith("https://example.com");
+  });
+
+  it("opens externally outside Electron even with a workspace", async () => {
+    vi.mocked(isElectronRuntime).mockReturnValue(false);
+    const { result } = renderHook(() => useOpenLink(), { wrapper: workspaceWrapper });
+    await result.current("https://example.com");
+    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith("https://example.com");
+    expect(openInBrowser).not.toHaveBeenCalled();
+  });
+
+  it.each(["javascript:alert(1)", "file:///tmp/a", "/relative", "invalid"])(
+    "ignores unsafe or malformed URLs: %s",
+    async (url) => {
+      const { result } = renderHook(() => useOpenLink(), { wrapper: workspaceWrapper });
+      await result.current(url);
+      expect(openInBrowser).not.toHaveBeenCalled();
+      expect(openExternalUrl).not.toHaveBeenCalled();
+    },
+  );
+
+  it("propagates opener failures to the caller", async () => {
+    const error = new Error("Could not open browser");
+    vi.mocked(openExternalUrl).mockRejectedValueOnce(error);
+    const { result } = renderHook(() => useOpenLink(), { wrapper: settingsWrapper });
+    await expect(result.current("https://example.com")).rejects.toBe(error);
   });
 });

@@ -392,6 +392,7 @@ test.describe("Assistant link context menus and URL classification", () => {
 
       await replyLink(page, "website").click({ button: "right" });
       await expectMenuItems(page, ["Open in default browser", "Copy link"]);
+      await expect(page.getByTestId("markdown-link-menu-open-in-paseo")).toHaveCount(0);
       await dismissMenu(page);
 
       // A bare name is looked up while the menu is open; acting on one that matches nothing says so.
