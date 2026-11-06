@@ -809,6 +809,7 @@ test.describe("Compact mobile sidebar sheets and help", () => {
           "Show",
           "Project",
           "Show background",
+          "Show hidden projects",
         ]);
         await closeCompactMenuSheet(page);
       });

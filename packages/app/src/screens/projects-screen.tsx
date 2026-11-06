@@ -1,14 +1,18 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { ProjectIconView } from "@/components/project-icon-view";
-import { SettingsCard, SettingsDetailRow } from "@/components/settings";
+import { SettingsCard, SettingsDetailRow, SettingsSection } from "@/components/settings";
+import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useToast } from "@/contexts/toast-context";
 import { useProjects, type ProjectHostError } from "@/hooks/use-projects";
 import { useProjectIcons } from "@/projects/icons";
 import { createProjectIconTarget } from "@/projects/icon-target";
+import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { openProjectSettings } from "@/navigation/settings-navigation";
+import { toErrorMessage } from "@/utils/error-messages";
 import type { ProjectHostEntry, ProjectSummary } from "@/utils/projects";
 
 interface ProjectsScreenProps {
@@ -31,6 +35,14 @@ export default function ProjectsScreen({ serverId }: ProjectsScreenProps) {
           .map((host) => ({ project, host })),
       ),
     [projects, serverId],
+  );
+  const shownProjects = useMemo(
+    () => hostProjects.filter(({ host }) => !host.hidden),
+    [hostProjects],
+  );
+  const hiddenProjects = useMemo(
+    () => hostProjects.filter(({ host }) => host.hidden),
+    [hostProjects],
   );
   const scopedErrors = hostErrors.filter((error) => error.serverId === serverId);
   const iconTargets = useMemo(
@@ -67,16 +79,37 @@ export default function ProjectsScreen({ serverId }: ProjectsScreenProps) {
   return (
     <View testID="projects-list">
       {scopedErrors.length > 0 ? <HostErrorsBanner errors={scopedErrors} /> : null}
-      <SettingsCard>
-        {hostProjects.map(({ project, host }) => (
-          <ProjectRow
-            key={host.projectId}
-            project={project}
-            host={host}
-            iconDataUri={iconDataByProjectViewKey.get(project.viewKey) ?? null}
-          />
-        ))}
-      </SettingsCard>
+      {shownProjects.length > 0 ? (
+        <SettingsCard>
+          {shownProjects.map(({ project, host }) => (
+            <ProjectRow
+              key={host.projectId}
+              project={project}
+              host={host}
+              iconDataUri={iconDataByProjectViewKey.get(project.viewKey) ?? null}
+            />
+          ))}
+        </SettingsCard>
+      ) : null}
+      {hiddenProjects.length > 0 ? (
+        <SettingsSection
+          title={t("settings.projectList.hiddenTitle")}
+          info={t("settings.projectList.hiddenInfo")}
+          style={shownProjects.length > 0 ? styles.hiddenSection : undefined}
+          testID="projects-hidden"
+        >
+          <SettingsCard>
+            {hiddenProjects.map(({ project, host }) => (
+              <HiddenProjectRow
+                key={host.projectId}
+                project={project}
+                host={host}
+                iconDataUri={iconDataByProjectViewKey.get(project.viewKey) ?? null}
+              />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
     </View>
   );
 }
@@ -101,9 +134,10 @@ interface ProjectRowProps {
   project: ProjectSummary;
   host: ProjectHostEntry;
   iconDataUri: string | null;
+  control?: ReactNode;
 }
 
-function ProjectRow({ project, host, iconDataUri }: ProjectRowProps) {
+function ProjectRow({ project, host, iconDataUri, control }: ProjectRowProps) {
   const { t } = useTranslation();
   const { viewKey } = project;
   const { projectName } = host;
@@ -127,11 +161,56 @@ function ProjectRow({ project, host, iconDataUri }: ProjectRowProps) {
   return (
     <SettingsDetailRow
       leading={leading}
+      control={control}
       label={projectName}
       onPress={handleNavigate}
       accessibilityLabel={t("settings.projectList.editProject", { projectName })}
       testID={`project-row-${viewKey}`}
     />
+  );
+}
+
+/** A project left out of the sidebar: the name still opens its settings, and Show puts it back. */
+function HiddenProjectRow({ project, host, iconDataUri }: ProjectRowProps) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const client = useHostRuntimeClient(host.serverId);
+  const { viewKey } = project;
+  const { projectName } = host;
+  const [isShowing, setIsShowing] = useState(false);
+  const handleShow = useCallback(() => {
+    if (!client) {
+      toast.error(t("sidebar.project.toasts.hostDisconnected"));
+      return;
+    }
+    setIsShowing(true);
+    // On success the project.update moves this row back to the shown list.
+    void client
+      .setProjectHidden(host.projectId, false)
+      .catch((error) => toast.error(toErrorMessage(error)))
+      .finally(() => setIsShowing(false));
+  }, [client, host.projectId, t, toast]);
+
+  const showControl = useMemo(
+    () => (
+      <Button
+        variant="secondary"
+        size="sm"
+        onPress={handleShow}
+        loading={isShowing}
+        accessibilityLabel={t("settings.projectList.showProject", { projectName })}
+        testID={`project-show-${viewKey}`}
+      >
+        {t("settings.projectList.show")}
+      </Button>
+    ),
+    [handleShow, isShowing, projectName, t, viewKey],
+  );
+
+  return (
+    <View testID={`project-hidden-row-${viewKey}`}>
+      <ProjectRow project={project} host={host} iconDataUri={iconDataUri} control={showControl} />
+    </View>
   );
 }
 
@@ -178,6 +257,9 @@ const styles = StyleSheet.create((theme) => ({
   errorsBannerText: {
     color: theme.colors.palette.red[300],
     fontSize: theme.fontSize.sm,
+  },
+  hiddenSection: {
+    marginTop: theme.spacing[6],
   },
   leading: {
     width: 16,

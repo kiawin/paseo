@@ -37,6 +37,8 @@ export interface ProjectHostEntry {
   githubRuntime?: WorkspaceDescriptor["githubRuntime"];
   customIconRevision?: string | null;
   worktreeLocation?: WorktreeLocation | null;
+  /** Left out of the sidebar's project list on this host. */
+  hidden: boolean;
   iconRevision?: string;
 }
 
@@ -109,6 +111,7 @@ interface HostGroup {
   workspaces: WorkspaceDescriptor[];
   customIconRevision?: string | null;
   worktreeLocation?: WorktreeLocation | null;
+  hidden: boolean;
   iconRevision?: string;
   // The project record exists before its first workspace. Keep its editable
   // root at the project boundary instead of deriving it from child rows.
@@ -129,6 +132,7 @@ function findProjectMetadata(
   customName: string | null;
   displayName: string;
   worktreeLocation: WorktreeLocation | null;
+  hidden: boolean;
 } | null {
   for (const project of host.projects) {
     if (project.projectId === projectId) {
@@ -136,10 +140,21 @@ function findProjectMetadata(
         customName: project.projectCustomName ?? null,
         displayName: project.projectDisplayName,
         worktreeLocation: project.projectWorktreeLocation ?? null,
+        hidden: project.projectHidden ?? false,
       };
     }
   }
   return null;
+}
+
+/** Host-local project settings the daemon sends on the project descriptor. */
+function hostProjectSettings(
+  metadata: ReturnType<typeof findProjectMetadata>,
+): Pick<HostGroup, "worktreeLocation" | "hidden"> {
+  return {
+    worktreeLocation: metadata?.worktreeLocation ?? null,
+    hidden: metadata?.hidden ?? false,
+  };
 }
 
 function buildHostProjectEntries(hosts: ProjectHost[]): HostProjectListItem[] {
@@ -207,6 +222,7 @@ function toHostEntry(group: HostGroup): ProjectHostEntry {
     githubRuntime: canonical?.githubRuntime,
     customIconRevision: canonical?.projectCustomIconRevision ?? group.customIconRevision,
     worktreeLocation: group.worktreeLocation ?? null,
+    hidden: group.hidden,
     iconRevision: group.iconRevision,
   };
 }
