@@ -4479,6 +4479,16 @@ export class DaemonClientCore {
    * attempt counters. Gate on `server_info.features.prAutoFix` before calling.
    */
 
+  async setProjectHidden(projectId: string, hidden: boolean, requestId?: string): Promise<void> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"project.hidden.set.response">({
+        requestId,
+        message: { type: "project.hidden.set.request", projectId, hidden },
+      });
+    if (!payload.accepted) throw new Error(payload.error ?? "setProjectHidden rejected");
+  }
+
+
   async setProjectIcon(
     projectId: string,
     source: ProjectIconSource,
