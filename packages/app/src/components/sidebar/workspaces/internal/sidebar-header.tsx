@@ -9,6 +9,7 @@ import CircleX from "lucide-react-native/icons/circle-x";
 import Eye from "lucide-react-native/icons/eye";
 import EyeOff from "lucide-react-native/icons/eye-off";
 import ExternalLink from "lucide-react-native/icons/external-link";
+import Server from "lucide-react-native/icons/server";
 import Settings from "lucide-react-native/icons/settings";
 import Trash2 from "lucide-react-native/icons/trash";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
@@ -49,12 +50,13 @@ import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
 import type { StatusBucket } from "@/hooks/sidebar-status-view-model";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { useHostFeatureMap } from "@/runtime/host-features";
-import { getHostRuntimeStore } from "@/runtime/host-runtime";
+import { getHostRuntimeStore, useHosts } from "@/runtime/host-runtime";
 import { useRemoveProject } from "@/projects/use-remove-project";
 import { densityIconBox, densityIconProps } from "@/styles/density";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import type { Theme } from "@/styles/theme";
 import { buildNewWorkspaceRoute, buildProjectSettingsRoute } from "@/utils/host-routes";
+import { useProjectDefaultHostStore } from "@/stores/project-default-host-store";
 import { resolveProjectCreateHost } from "@/utils/sidebar-project-row-model";
 import { getStatusDotColor } from "@/utils/status-dot-color";
 import { OpenInFileManagerMenuItem } from "@/workspace/open-in-file-manager/menu-item";
@@ -66,6 +68,7 @@ const ThemedEye = withUnistyles(Eye);
 const ThemedEyeOff = withUnistyles(EyeOff);
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedTrash2 = withUnistyles(Trash2);
+const ThemedServer = withUnistyles(Server);
 const ThemedSettings = withUnistyles(Settings);
 const ThemedCircleAlert = withUnistyles(CircleAlert);
 const ThemedCircleCheck = withUnistyles(CircleCheck);
@@ -97,6 +100,7 @@ const waitingGroupIconProps = densityIconProps("sm", (theme) => ({
   color: getStatusDotColor({ theme, bucket: "waiting" }) ?? undefined,
 }));
 
+const projectDefaultHostIcon = <ThemedServer size={14} uniProps={foregroundMutedColorMapping} />;
 const showProjectIcon = <ThemedEye size={14} uniProps={foregroundMutedColorMapping} />;
 const hideProjectIcon = <ThemedEyeOff size={14} uniProps={foregroundMutedColorMapping} />;
 const trash2LeadingIcon = <ThemedTrash2 size={14} uniProps={foregroundMutedColorMapping} />;
@@ -130,7 +134,11 @@ function navigateToCreateTarget(
 ): void {
   onBeforeCreateNavigate?.();
   if (target.kind === "inProject") {
-    const host = resolveProjectCreateHost(target, activeServerId);
+    const host = resolveProjectCreateHost(
+      target,
+      activeServerId,
+      useProjectDefaultHostStore.getState().defaultServerIdByProject[target.projectViewKey],
+    );
     router.navigate(
       buildNewWorkspaceRoute({
         serverId: host.serverId,
@@ -380,7 +388,7 @@ function GroupHeaderWithMenu({
       </View>
       <ContextMenuContent
         align="start"
-        width={220}
+        width={280}
         testID={`sidebar-project-context-menu-${menu.viewKey}`}
       >
         <ProjectMenuItems
@@ -526,7 +534,9 @@ function GroupHeaderBody({
     header.chevron === "trailing" || (header.chevron === "adaptive" && !isTouchSizing);
   const hasTrailingActions = create !== null || showTrailingChevron;
   const projectHosts = header.menu?.hosts;
-  const projectHidden = Boolean(projectHosts?.length && projectHosts.every((host) => host.hidden === true));
+  const projectHidden = Boolean(
+    projectHosts?.length && projectHosts.every((host) => host.hidden === true),
+  );
 
   let createAccessibilityLabel = "";
   if (create) {
@@ -548,11 +558,16 @@ function GroupHeaderBody({
           />
         ) : null}
         <View style={styles.titleGroup}>
-          <Text style={[sidebarGroupStyles.name, projectHidden && styles.projectTitleHidden]} numberOfLines={1}>
+          <Text
+            style={[sidebarGroupStyles.name, projectHidden && styles.projectTitleHidden]}
+            numberOfLines={1}
+          >
             {header.title}
           </Text>
           {projectHidden ? (
-            <View testID={`sidebar-project-hidden-mark-${header.menu?.viewKey}`}><ThemedEyeOff size={12} /></View>
+            <View testID={`sidebar-project-hidden-mark-${header.menu?.viewKey}`}>
+              <ThemedEyeOff size={12} />
+            </View>
           ) : null}
           {showInlineChevron ? (
             <SidebarInlineChevron
@@ -634,6 +649,34 @@ function StatusBucketIcon({ bucket }: { bucket: StatusBucket }) {
   }
 }
 
+function ProjectDefaultHostMenuItem({
+  projectViewKey,
+  serverId,
+  selected,
+  hostName,
+}: {
+  projectViewKey: string;
+  serverId: string;
+  selected: boolean;
+  hostName: string;
+}) {
+  const { t } = useTranslation();
+  const setDefaultServerId = useProjectDefaultHostStore((state) => state.setDefaultServerId);
+  const onSelect = useCallback(() => {
+    setDefaultServerId(projectViewKey, selected ? null : serverId);
+  }, [projectViewKey, selected, serverId, setDefaultServerId]);
+  return (
+    <ContextMenuItem
+      testID={`sidebar-project-menu-default-host-${serverId}-${projectViewKey}`}
+      leading={projectDefaultHostIcon}
+      selected={selected}
+      onSelect={onSelect}
+    >
+      {t("sidebar.project.actions.defaultHost", { hostName })}
+    </ContextMenuItem>
+  );
+}
+
 function ProjectMenuItems({
   menu,
   settingsTarget,
@@ -651,21 +694,35 @@ function ProjectMenuItems({
   const toast = useToast();
   const localDaemonServerId = useLocalDaemonServerId();
   const { viewKey: projectViewKey, hosts } = menu;
+  const defaultServerId = useProjectDefaultHostStore(
+    (state) => state.defaultServerIdByProject[projectViewKey],
+  );
+  const hostProfiles = useHosts();
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const supportedByHost = useHostFeatureMap(serverIds, "projectHidden");
   const supported = hosts.length > 0 && hosts.every((host) => supportedByHost.get(host.serverId));
   const hidden = hosts.length > 0 && hosts.every((host) => host.hidden === true);
   const toggleVisibility = useCallback(() => {
-    void Promise.all(hosts.map(async (host) => {
-      const client = getHostRuntimeStore().getClient(host.serverId);
-      if (!client) throw new Error(t("sidebar.project.toasts.hostDisconnected"));
-      await client.setProjectHidden(host.projectId, !hidden);
-    })).then(() => {
-      if (hidden) return null;
-      return toast.show(t("sidebar.project.toasts.hidden", { projectName: menu.projectName }), { variant: "success" });
-    }).catch((error) => {
-      toast.error(error instanceof Error ? error.message : t(hidden ? "sidebar.project.toasts.showFailed" : "sidebar.project.toasts.hideFailed"));
-    });
+    void Promise.all(
+      hosts.map(async (host) => {
+        const client = getHostRuntimeStore().getClient(host.serverId);
+        if (!client) throw new Error(t("sidebar.project.toasts.hostDisconnected"));
+        await client.setProjectHidden(host.projectId, !hidden);
+      }),
+    )
+      .then(() => {
+        if (hidden) return null;
+        return toast.show(t("sidebar.project.toasts.hidden", { projectName: menu.projectName }), {
+          variant: "success",
+        });
+      })
+      .catch((error) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t(hidden ? "sidebar.project.toasts.showFailed" : "sidebar.project.toasts.hideFailed"),
+        );
+      });
   }, [hidden, hosts, menu.projectName, t, toast]);
   const handleOpenProjectSettings = useCallback(() => {
     if (!settingsTarget) return;
@@ -709,6 +766,20 @@ function ProjectMenuItems({
         path={projectPath}
         testID={`sidebar-project-menu-open-folder-${projectViewKey}`}
       />
+      {hosts.length > 1
+        ? hosts.map((host) => (
+            <ProjectDefaultHostMenuItem
+              key={host.serverId}
+              projectViewKey={projectViewKey}
+              serverId={host.serverId}
+              selected={defaultServerId === host.serverId}
+              hostName={
+                hostProfiles.find((profile) => profile.serverId === host.serverId)?.label ??
+                host.serverId
+              }
+            />
+          ))
+        : null}
       {supported ? (
         <ContextMenuItem
           testID={`sidebar-project-menu-${hidden ? "show" : "hide"}-${projectViewKey}`}
