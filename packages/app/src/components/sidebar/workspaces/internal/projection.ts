@@ -169,6 +169,8 @@ function areCreateTargetsEqual(a: CreateTarget | null, b: CreateTarget | null): 
       a.displayName === b.displayName &&
       a.testID === b.testID &&
       a.ghostTestID === b.ghostTestID &&
+      a.projectViewKey === b.projectViewKey &&
+      equal(a.capableHosts, b.capableHosts) &&
       areProjectHostTargetEqual(a.fallbackHost, b.fallbackHost) &&
       areProjectHostTargetsEqual(a.connectedHosts, b.connectedHosts)
     );
@@ -1098,6 +1100,8 @@ function buildProjectModeBody(args: {
     const createTarget: Extract<CreateTarget, { kind: "inProject" }> | null = fallbackHost
       ? {
           kind: "inProject",
+          projectViewKey: project.viewKey,
+          capableHosts,
           fallbackHost,
           connectedHosts: capableHosts.filter((host) => input.connected.has(host.serverId)),
           displayName: project.projectName,
