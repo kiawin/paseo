@@ -94,6 +94,47 @@ describe("resolveCapableProjectHosts & resolveProjectCreateHost", () => {
     });
   });
 
+  it("uses the project's default host over the active host", () => {
+    const capableHosts = resolveCapableProjectHosts(
+      project({
+        hosts: [
+          { serverId: "host-a", iconWorkingDir: "/repo/a", worktreeSupport: "supported" },
+          { serverId: "host-b", iconWorkingDir: "/repo/b", worktreeSupport: "supported" },
+        ],
+      }),
+    );
+    const result = resolveProjectCreateHost(
+      { fallbackHost: capableHosts[0]!, connectedHosts: capableHosts, capableHosts },
+      "host-b",
+      "host-a",
+    );
+
+    expect(result).toEqual({
+      serverId: "host-a",
+      projectId: "project-host-a",
+      iconWorkingDir: "/repo/a",
+    });
+  });
+
+  it("falls back to the active host when the default host cannot create here", () => {
+    const capableHosts = resolveCapableProjectHosts(
+      project({
+        hosts: [
+          { serverId: "host-a", iconWorkingDir: "/repo/a", worktreeSupport: "unsupported" },
+          { serverId: "host-b", iconWorkingDir: "/repo/b", worktreeSupport: "supported" },
+          { serverId: "host-c", iconWorkingDir: "/repo/c", worktreeSupport: "supported" },
+        ],
+      }),
+    );
+    const result = resolveProjectCreateHost(
+      { fallbackHost: capableHosts[0]!, connectedHosts: capableHosts, capableHosts },
+      "host-c",
+      "host-a",
+    );
+
+    expect(result).toMatchObject({ serverId: "host-c" });
+  });
+
   it.each(["host-b", "another-host"])(
     "falls back to the first capable host when preferred host %s is unsupported or offline",
     (preferredServerId) => {
