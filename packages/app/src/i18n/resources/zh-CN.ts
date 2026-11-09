@@ -1552,6 +1552,7 @@ export const zhCN: TranslationResources = {
         menu: "项目操作",
         openSettings: "打开项目设置",
         openNewWindow: "在新窗口中打开",
+        defaultHost: "将 {{hostName}} 设为默认主机",
         openNewWindowFailed: "无法打开新窗口",
         openFolder: "在文件管理器中打开",
         openFolderFailed: "无法打开文件夹",
