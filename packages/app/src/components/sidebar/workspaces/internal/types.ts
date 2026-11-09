@@ -34,6 +34,8 @@ export interface SectionOrder {
 export type CreateTarget =
   | {
       kind: "inProject";
+      projectViewKey: string;
+      capableHosts: readonly SidebarProjectHostTarget[];
       /** Default capable host when the active workspace's host is not an online capable host. */
       fallbackHost: SidebarProjectHostTarget;
       /** Online capable hosts; preferred when matching the active workspace's host. */

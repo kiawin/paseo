@@ -95,9 +95,13 @@ export function resolveProjectCreateHost(
   target: {
     connectedHosts: readonly SidebarProjectHostTarget[];
     fallbackHost: SidebarProjectHostTarget;
+    capableHosts?: readonly SidebarProjectHostTarget[];
   },
   activeServerId: string | null | undefined,
+  defaultServerId?: string | null,
 ): SidebarProjectHostTarget {
+  const preferred = target.capableHosts?.find((host) => host.serverId === defaultServerId);
+  if (preferred) return preferred;
   if (activeServerId) {
     const match = target.connectedHosts.find((host) => host.serverId === activeServerId);
     if (match) return match;
