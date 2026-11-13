@@ -435,6 +435,13 @@ const fsSingle = (msg: { cwd: string; path?: string }, ctx: SessionScopeResolver
 export const INBOUND_SCOPE_CHECKERS: {
   [T in SessionInboundMessage["type"]]: InboundChecker<T>;
 } = {
+  "browser.tools.execute.request": (msg, ctx) => checkTypedLocation(msg, ctx, true),
+  "recording.share.begin.request": (msg, ctx) =>
+    checkTypedLocation({ agentId: msg.recipientAgentId }, ctx, true),
+  "recording.share.upload.request": "unrestricted",
+  "recording.share.complete.request": "unrestricted",
+  "recording.share.delete.request": (msg, ctx) =>
+    checkTypedLocation({ agentId: msg.recipientAgentId }, ctx, true),
   "fs.entry.download.request": fsSingle,
   "fs.entry.upload.request": fsSingle,
   "fs.transfer.ack": "unrestricted",
@@ -886,6 +893,11 @@ type OutboundScopePolicy<T extends SessionOutboundMessage["type"]> =
 const OUTBOUND_FILTERS: {
   [T in SessionOutboundMessage["type"]]: OutboundScopePolicy<T>;
 } = {
+  "browser.tools.execute.response": "unrestricted",
+  "recording.share.begin.response": "unrestricted",
+  "recording.share.upload.response": "unrestricted",
+  "recording.share.complete.response": "unrestricted",
+  "recording.share.delete.response": "unrestricted",
   "fs.entry.download.response": "unrestricted",
   "fs.entry.upload.response": "unrestricted",
   "fs.transfer.ack": "unrestricted",

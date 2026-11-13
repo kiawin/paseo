@@ -16,7 +16,7 @@ export interface WorkspaceCreateCommands {
   isBrowserSupported(): boolean;
   browser(input?: { paneId?: string }): void;
   /** Opens `url` in a new browser tab. Does nothing where the host embeds no browser. */
-  browserUrl(url: string, request?: { sourceBrowserId?: string }): void;
+  browserUrl(url: string, request?: { sourceBrowserId?: string; browserId?: string }): void;
   launch(selection: NewTabSelection, destination: WorkspaceTabLaunchDestination): void;
 }
 
@@ -63,6 +63,7 @@ export function createWorkspaceCreateCommands(
       const browserId = host.browsers.create({
         url,
         ...(request?.sourceBrowserId ? { sourceBrowserId: request.sourceBrowserId } : {}),
+        ...(request?.browserId ? { browserId: request.browserId } : {}),
       });
       commands.tabs.open({ kind: "browser", browserId }, { placement: FOCUSED_PANE_PLACEMENT });
     },

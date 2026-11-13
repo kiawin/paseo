@@ -21,6 +21,9 @@ interface TestPaseoDaemonOptions {
   authenticationOptions?: NonNullable<
     Parameters<typeof createPaseoDaemon>[2]
   >["authenticationOptions"];
+  onWebSocketServerReady?: NonNullable<
+    import("../bootstrap.js").PaseoDaemonDependencies["onWebSocketServerReady"]
+  >;
   daemonVersion?: string;
   desktopManaged?: boolean;
   downloadTokenTtlMs?: number;
@@ -31,6 +34,7 @@ interface TestPaseoDaemonOptions {
   getTailscaleNetwork?: () => TailscaleNetwork;
   logger?: Parameters<typeof createPaseoDaemon>[1];
   mcpEnabled?: boolean;
+  browserToolsEnabled?: boolean;
   mcpDebug?: boolean;
   isDev?: boolean;
   relayEnabled?: boolean;
@@ -130,6 +134,7 @@ export async function createTestPaseoDaemon(
         daemonStatusRpc: options.daemonStatusRpcCapability,
         relayConfig: options.relayConfigCapability,
       },
+      onWebSocketServerReady: options.onWebSocketServerReady,
     });
     try {
       await startDaemonWithTimeout(daemon, TEST_DAEMON_START_TIMEOUT_MS);
@@ -211,6 +216,7 @@ async function prepareTestDaemonConfig(
     corsAllowedOrigins: options.corsAllowedOrigins ?? [],
     hostnames: options.hostnames ?? true,
     mcpEnabled: options.mcpEnabled ?? true,
+    browserToolsEnabled: options.browserToolsEnabled ?? false,
     mcpDebug: options.mcpDebug ?? false,
     isDev: options.isDev,
     agentClients: options.agentClients ?? createTestAgentClients(),

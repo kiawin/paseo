@@ -184,7 +184,7 @@ export interface WorkspaceHostPort {
     /** Browser tabs exist only where the host embeds a browser. */
     isSupported(): boolean;
     /** Creates a browser and returns its id. A `sourceBrowserId` inherits that browser's profile. */
-    create(input?: { url?: string; sourceBrowserId?: string }): string;
+    create(input?: { url?: string; sourceBrowserId?: string; browserId?: string }): string;
   };
   /** Explorer sidebar visibility and navigation. */
   explorer: {

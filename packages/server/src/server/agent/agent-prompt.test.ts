@@ -7,6 +7,7 @@ import { createTestLogger } from "../../test-utils/test-logger.js";
 import { AgentManager } from "./agent-manager.js";
 import {
   AgentModeUnavailableError,
+  AgentTurnBusyError,
   sendPreparedPromptToAgent,
   sendPromptToAgent,
   waitForAgentRunStartWithTimeout,
@@ -20,7 +21,6 @@ import {
   prepareAgentMessage,
   projectAgentMessages,
 } from "./agent-messages/index.js";
-import type { ManagedAgent } from "./agent-manager.js";
 import { ForegroundPromptStart } from "./agent-run-state.js";
 import type {
   AgentClient,
@@ -437,10 +437,14 @@ test("schedule trigger identity survives the provider assigning a message ID", (
     projectAgentMessages({ type: "user_message", text, messageId: "provider-message" }),
   );
 });
+
 test("watcher envelopes reach the agent and show as a message from the watcher", () => {
   const message = {
     id: "delivery-2",
-    source: { kind: "forge-event" as const, agentId: "pr-watch:agent-1", title: "PR #42 auto-fix" },
+    source: {
+      kind: "change-request-update" as const,
+      url: "https://github.com/getpaseo/paseo/pull/42",
+    },
     text: "CI failed on PR #42.",
   };
   const encoded = formatAgentMessage(message);
@@ -448,52 +452,45 @@ test("watcher envelopes reach the agent and show as a message from the watcher",
   expect(parseAgentMessage(encoded)).toEqual(message);
   expect(projectAgentMessages({ type: "user_message", text: encoded })[0]).toMatchObject({
     type: "tool_call",
-    agentMessage: {
-      event: "message",
-      sender: { id: "pr-watch:agent-1", title: "PR #42 auto-fix" },
+    name: "change_request_update",
+    detail: {
+      type: "plain_text",
+      label: "https://github.com/getpaseo/paseo/pull/42",
       text: "CI failed on PR #42.",
     },
   });
 });
 
 test("an automated send fails instead of replacing a busy agent's turn", async () => {
-  const busyAgent: ManagedAgent = Object.create(null);
-  Reflect.set(busyAgent, "id", "busy-agent");
-  Reflect.set(busyAgent, "lifecycle", "running");
-  Reflect.set(busyAgent, "config", { title: "Busy Agent" });
-  Reflect.set(busyAgent, "pendingPermissions", new Map());
-  const agentManager = new AgentManager({ clients: {}, logger: createTestLogger() });
-  const replaceAgentRunSpy = vi.fn(() => (async function* noop() {})());
-  Reflect.set(agentManager, "getAgent", vi.fn().mockReturnValue(busyAgent));
-  Reflect.set(agentManager, "hasInFlightRun", vi.fn().mockReturnValue(true));
-  Reflect.set(agentManager, "tryRunOutOfBand", vi.fn().mockReturnValue(false));
-  Reflect.set(agentManager, "replaceAgentRun", replaceAgentRunSpy);
-  Reflect.set(
-    agentManager,
-    "streamAgent",
-    vi.fn(() => {
-      throw new Error("Agent busy-agent already has an active run");
-    }),
-  );
-  const agentStorage = { get: vi.fn().mockResolvedValue(null) } as unknown as AgentStorage;
-  const agentMessages = createTestAgentMessages({
-    agentManager,
-    agentStorage,
-    logger: createTestLogger(),
-  });
+  const scenario = await createRunStartScenario(0);
+  const { agentManager, agentId } = scenario;
+  const logger = createTestLogger();
+  const agent = agentManager.getAgent(agentId);
+  if (!agent) throw new Error("Missing busy agent");
+  const agentStorage = new AgentStorage(join(agent.cwd, "agents"), logger);
+  const agentMessages = createTestAgentMessages({ agentManager, agentStorage, logger });
+  const replaceAgentRun = vi.spyOn(agentManager, "replaceAgentRun");
+  const hasInFlightRun = vi.spyOn(agentManager, "hasInFlightRun").mockReturnValue(true);
 
-  await expect(
-    sendPromptToAgent({
-      agentManager,
-      agentStorage,
-      agentMessages,
-      agentId: "busy-agent",
-      prompt: "CI failed on PR #42.",
-      source: { kind: "forge-event", agentId: "pr-watch:busy-agent", title: "PR #42 auto-fix" },
-      unarchive: false,
-      replaceRunning: false,
-      logger: createTestLogger(),
-    }),
-  ).rejects.toThrow("already has an active run");
-  expect(replaceAgentRunSpy).not.toHaveBeenCalled();
+  try {
+    await expect(
+      sendPromptToAgent({
+        agentManager,
+        agentStorage,
+        agentMessages,
+        agentId,
+        prompt: "CI failed on PR #42.",
+        source: { kind: "change-request-update", url: "https://github.com/getpaseo/paseo/pull/42" },
+        unarchive: false,
+        replaceRunning: false,
+        idleOnly: true,
+        logger,
+      }),
+    ).rejects.toBeInstanceOf(AgentTurnBusyError);
+    expect(replaceAgentRun).not.toHaveBeenCalled();
+  } finally {
+    hasInFlightRun.mockRestore();
+    replaceAgentRun.mockRestore();
+    await scenario.cleanup();
+  }
 });

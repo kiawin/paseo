@@ -269,6 +269,20 @@ const BROWSER_COMMAND_RESULTS = {
   scroll: { command: "scroll", browserId: BROWSER_ID, ref: "@e1", deltaX: 0, deltaY: 120 },
   resize: { command: "resize", browserId: BROWSER_ID, width: 1024, height: 768 },
   close_tab: { command: "close_tab", browserId: BROWSER_ID },
+  record_start: {
+    command: "record_start",
+    browserId: BROWSER_ID,
+    recordingId: "recording-1",
+    audio: false,
+  },
+  record_stop: {
+    command: "record_stop",
+    browserId: BROWSER_ID,
+    recordingId: "recording-1",
+    status: "complete",
+    complete: true,
+    gaps: [],
+  },
 } satisfies {
   [C in BrowserAutomationCommandName]: Extract<BrowserAutomationResult, { command: C }>;
 };
@@ -292,6 +306,7 @@ function createBrowserToolsBrokerFixture(
 ): BrowserToolsBroker {
   const broker = new BrowserToolsBroker({
     createRequestId: () => "req-browser-conformance",
+    isEnabled: () => true,
   });
   const createHostClient = (id: string, label: string): BrowserHostClient => ({
     id,
@@ -813,6 +828,8 @@ const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
   browser_scroll: { browserId: BROWSER_ID, ref: "@e1", deltaX: 0, deltaY: 120 },
   browser_resize: { browserId: BROWSER_ID, width: 1024, height: 768 },
   browser_close_tab: { browserId: BROWSER_ID },
+  browser_record_start: { browserId: BROWSER_ID },
+  browser_record_stop: { browserId: BROWSER_ID },
   list_hosts: {},
   create_workspace: { isolation: "local", path: REPO_CWD, title: "New WS" },
   list_workspaces: {},

@@ -42,10 +42,15 @@ function scheduleAnimationFrame(callback: () => void): () => void {
   };
 }
 
-function createBrowser(input?: { url?: string; sourceBrowserId?: string }): string {
+function createBrowser(input?: {
+  url?: string;
+  sourceBrowserId?: string;
+  browserId?: string;
+}): string {
   const sourceRecord = input?.sourceBrowserId ? getBrowserRecord(input.sourceBrowserId) : null;
   const { browserId } = createWorkspaceBrowser({
     ...(input?.url !== undefined ? { initialUrl: input.url } : {}),
+    ...(input?.browserId ? { browserId: input.browserId } : {}),
     ...(sourceRecord?.profileSlug ? { profileSlug: sourceRecord.profileSlug } : {}),
     ...(sourceRecord?.routingMode ? { routingMode: sourceRecord.routingMode } : {}),
   });
