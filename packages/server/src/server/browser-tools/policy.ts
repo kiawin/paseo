@@ -10,6 +10,7 @@ export class DaemonConfigBrowserToolsPolicy implements BrowserToolsPolicy {
 
   public isEnabled(): boolean {
     const tools = resolveDaemonToolsFromMutableConfig(this.configStore.get());
-    return tools.enabled && tools.groups.browser;
+    // Host routing remains available when agent tool injection is disabled.
+    return tools.groups.browser;
   }
 }
