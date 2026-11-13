@@ -71,10 +71,10 @@ import type {
   CreateAgentRequestMessage,
   CreatePaseoWorktreeRequest,
   AgentContextUsage,
-  type NoteSearchMatch,
-  type NoteRecordPayload,
-  type ArtifactSearchMatch,
-  type ArtifactRecordPayload,
+  NoteSearchMatch,
+  NoteRecordPayload,
+  ArtifactSearchMatch,
+  ArtifactRecordPayload,
   FileDownloadTokenResponse,
   FileUploadResponse,
   NetworkTunnelCreateTicketPayload,
@@ -205,6 +205,10 @@ import {
   type FileTransferFrame,
 } from "@getpaseo/protocol/binary-frames/file-transfer-wire";
 import {
+  TransferFlowControl,
+  TRANSFER_ACK_INTERVAL_BYTES,
+} from "@getpaseo/protocol/binary-frames/transfer-flow-control";
+import {
   assertPluginWireValue,
   decodePluginFrame,
   encodePluginInputFrame,
@@ -243,6 +247,8 @@ import { TerminalStreamRouter, type TerminalStreamEvent } from "./terminal-strea
 import type {
   BrowserAutomationExecuteRequest,
   BrowserAutomationExecuteResponse,
+  BrowserAutomationCommand,
+  BrowserToolsResponsePayload,
 } from "@getpaseo/protocol/browser-automation/rpc-schemas";
 
 export interface Logger {
@@ -265,6 +271,8 @@ const perfNow: () => number =
     : () => Date.now();
 
 const PROJECT_GITHUB_CLONE_TIMEOUT_MS = 5 * 60 * 1000;
+const BROWSER_TOOLS_TIMEOUT_MS = 60 * 1000;
+const BROWSER_RECORD_STOP_TIMEOUT_MS = 3 * 60 * 1000;
 
 interface ImportAgentInputBase {
   cwd?: string;
@@ -1698,6 +1706,130 @@ function buildFetchAgentsRequest(
   });
 }
 
+type FileBeginMetadata = Extract<
+  FileTransferFrame,
+  { opcode: typeof FileTransferOpcode.FileBegin }
+>["metadata"];
+
+/**
+ * Receiver for one daemon -> client binary transfer, keyed by requestId.
+ *
+ * Chunks are handed over as they arrive rather than accumulated here, so a consumer
+ * that streams to disk never holds the whole payload. `readFile` registers a sink
+ * that buffers, which is why explorer preview behaviour is unchanged.
+ */
+interface BinaryFileSink {
+  onBegin?: (metadata: FileBeginMetadata) => void;
+  onChunk: (chunk: Uint8Array) => void;
+  onEnd: () => void;
+}
+
+/**
+ * Receives one entry's bytes as they arrive. `onChunk` may be async — calls are
+ * chained, so a consumer writing to disk sees chunks in wire order and never
+ * overlapping.
+ */
+export interface DownloadEntrySink {
+  onBegin?: (metadata: FileBeginMetadata) => void;
+  onChunk: (chunk: Uint8Array) => void | Promise<void>;
+}
+
+export interface DownloadEntryInput {
+  cwd: string;
+  path: string;
+  sink: DownloadEntrySink;
+  signal?: AbortSignal;
+  requestId?: string;
+}
+
+export interface DownloadEntryResult {
+  kind: "file" | "archive";
+  fileName: string;
+  mimeType: string;
+  /** Null for a streamed archive, whose length is not known before it is written. */
+  size: number | null;
+}
+
+export interface DownloadArtifactInput {
+  artifactId: string;
+  sink: DownloadEntrySink;
+  signal?: AbortSignal;
+  requestId?: string;
+}
+
+export interface DownloadArtifactResult {
+  artifactId: string;
+  title: string | null;
+  mimeType: string;
+  size: number | null;
+}
+
+export interface PublishArtifactInput {
+  projectId: string;
+  title: string;
+  customTitle?: string;
+  html: string | null;
+  externalUrl: string | null;
+  pinned?: boolean;
+  /** Older hosts drop it; the copy then lands active. */
+  archived?: boolean;
+}
+
+export interface SaveNoteInput {
+  projectId: string;
+  body: string;
+  noteId?: string | null;
+  requestId?: string;
+}
+
+export interface ReadNoteInput {
+  noteId: string;
+  projectId?: string;
+  requestId?: string;
+}
+
+export interface ReadNoteResult {
+  note: NoteRecordPayload;
+  body: string;
+}
+
+export interface SaveNoteResult {
+  note: NoteRecordPayload;
+  replacedRevision: number | null;
+}
+
+export class NoteDeleteError extends Error {
+  constructor(
+    message: string,
+    readonly currentRevision: number | null,
+  ) {
+    super(message);
+    this.name = "NoteDeleteError";
+  }
+}
+
+export interface UploadEntryInput {
+  cwd: string;
+  path: string;
+  bytes: Uint8Array;
+  mimeType: string;
+  modifiedAt?: string;
+  /** "fail" refuses a taken name, "replace" overwrites, "rename" picks the next free name. */
+  overwrite?: "fail" | "replace" | "rename";
+  /** Set when uploading a folder tree, whose intermediate directories may not exist. */
+  createMissingDirectories?: boolean;
+  signal?: AbortSignal;
+  requestId?: string;
+  chunkSize?: number;
+}
+
+export interface UploadEntryResult {
+  path: string;
+  size: number;
+  modifiedAt: string;
+  revision?: string;
+}
+
 export class DaemonClientCore {
   private readonly codec: DaemonProtocolCodec;
   private readonly providerSnapshotUpdates = new ProviderSnapshotUpdates({
@@ -1791,6 +1923,9 @@ export class DaemonClientCore {
   private readonly terminalStreams = new TerminalStreamRouter();
   private pendingBinaryFileReads = new Map<string, PendingBinaryFileRead>();
   private activeBinaryFileTransfers = new Map<string, BinaryFileTransferState>();
+  private binaryFileSinks = new Map<string, BinaryFileSink>();
+  private activeDownloadAborts = new Map<string, (error: Error) => void>();
+  private activeUploadFlows = new Map<string, TransferFlowControl>();
   private completedBinaryFileReads = new Map<string, FileReadResult>();
   /** The last catalog's client bundles by plugin id, so later catalogs can leave them out. */
   private pluginClientBundles = new Map<
@@ -4563,6 +4698,303 @@ export class DaemonClientCore {
     if (!payload.accepted) throw new Error(payload.error ?? "setProjectHidden rejected");
   }
 
+  async beginRecordingShare(input: {
+    recordingId: string;
+    recipientAgentId: string;
+    manifest: { version: 1; segments: Array<{ id: string; size: number; sha256: string }> };
+    notifyRecipient?: { complete: boolean; gaps: string[] };
+  }): Promise<string> {
+    const payload = await this.sendCorrelatedSessionRequest({
+      message: { type: "recording.share.begin.request", ...input },
+      responseType: "recording.share.begin.response",
+    });
+    if (!payload.success || !payload.shareId)
+      throw new Error(payload.error ?? "Could not start recording share");
+    return payload.shareId;
+  }
+
+  async uploadRecordingShareSegment(input: {
+    shareId: string;
+    segmentId: string;
+    size: number;
+    read: (offset: number, length: number) => Promise<Uint8Array>;
+  }): Promise<void> {
+    const requestId = this.createRequestId();
+    const flow = new TransferFlowControl();
+    this.activeUploadFlows.set(requestId, flow);
+    try {
+      const response = this.sendCorrelatedRequest({
+        requestId,
+        message: {
+          type: "recording.share.upload.request",
+          shareId: input.shareId,
+          segmentId: input.segmentId,
+          requestId,
+        },
+        responseType: "recording.share.upload.response",
+        options: { skipQueue: true },
+        timeout: Math.max(
+          DEFAULT_SESSION_RPC_TIMEOUT_MS,
+          Math.ceil(input.size / (256 * 1024)) * 1000,
+        ),
+      });
+      let earlyFailure: Error | null = null;
+      void response
+        .then((payload) => {
+          if (!payload.success) {
+            earlyFailure = new Error(payload.error ?? "Recording upload failed");
+            flow.cancel();
+          }
+          return payload;
+        })
+        .catch((error: unknown) => {
+          earlyFailure = error instanceof Error ? error : new Error(String(error));
+          flow.cancel();
+        });
+      await this.sendBinaryFrame(
+        encodeFileTransferFrame({
+          opcode: FileTransferOpcode.FileBegin,
+          requestId,
+          metadata: {
+            mime: "application/octet-stream",
+            size: input.size,
+            encoding: "binary",
+            modifiedAt: new Date().toISOString(),
+          },
+        }),
+      );
+      for (let offset = 0; offset < input.size; ) {
+        await flow.awaitWindow();
+        if (flow.isCancelled) throw earlyFailure ?? new Error("Recording upload cancelled");
+        const length = Math.min(256 * 1024, input.size - offset);
+        const bytes = await input.read(offset, length);
+        if (bytes.byteLength !== length) throw new Error("Recording segment changed while sharing");
+        await this.sendBinaryFrame(
+          encodeFileTransferFrame({
+            opcode: FileTransferOpcode.FileChunk,
+            requestId,
+            payload: bytes,
+          }),
+        );
+        flow.recordSent(bytes.byteLength);
+        offset += bytes.byteLength;
+      }
+      await this.sendBinaryFrame(
+        encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId }),
+      );
+      const payload = await response;
+      if (!payload.success) throw new Error(payload.error ?? "Recording upload failed");
+    } catch (error) {
+      try {
+        this.sendSessionMessage({ type: "fs.transfer.cancel", requestId });
+      } catch {
+        /* The connection may already be closed. */
+      }
+      throw error;
+    } finally {
+      this.activeUploadFlows.delete(requestId);
+    }
+  }
+
+  async completeRecordingShare(shareId: string): Promise<string> {
+    const payload = await this.sendCorrelatedSessionRequest({
+      message: { type: "recording.share.complete.request", shareId },
+      responseType: "recording.share.complete.response",
+    });
+    if (!payload.success || !payload.manifestPath)
+      throw new Error(payload.error ?? "Could not complete recording share");
+    return payload.manifestPath;
+  }
+
+  async deleteRecordingShare(shareId: string, recipientAgentId: string): Promise<void> {
+    const payload = await this.sendCorrelatedSessionRequest({
+      message: { type: "recording.share.delete.request", shareId, recipientAgentId },
+      responseType: "recording.share.delete.response",
+    });
+    if (!payload.success) throw new Error(payload.error ?? "Could not delete recording share");
+  }
+
+  /**
+   * Uploads bytes into the workspace tree over the binary channel.
+   *
+   * Unlike `uploadFile`, which stages a composer attachment under $PASEO_HOME, this writes
+   * into the user's repository. The daemon acks every 2 MiB; sending pauses at the shared
+   * 8 MiB window so a fast client cannot outrun a slow disk or a relay.
+   *
+   * Gate on `server_info.features.workspaceFileTransfer` before calling.
+   */
+
+  async executeBrowserTools(
+    input: { command: BrowserAutomationCommand; agentId?: string; browserHostId?: string },
+    requestId?: string,
+  ): Promise<BrowserToolsResponsePayload> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"browser.tools.execute.response">({
+        requestId,
+        message: {
+          type: "browser.tools.execute.request",
+          command: input.command,
+          ...(input.agentId ? { agentId: input.agentId } : {}),
+          ...(input.browserHostId ? { browserHostId: input.browserHostId } : {}),
+        },
+        timeout:
+          input.command.command === "record_stop"
+            ? BROWSER_RECORD_STOP_TIMEOUT_MS
+            : BROWSER_TOOLS_TIMEOUT_MS,
+      });
+    return payload.response;
+  }
+
+  async downloadEntry(input: DownloadEntryInput): Promise<DownloadEntryResult> {
+    const requestId = this.createRequestId(input.requestId);
+    return this.streamBinaryDownload({
+      requestId,
+      sink: input.sink,
+      signal: input.signal,
+      message: { type: "fs.entry.download.request", cwd: input.cwd, path: input.path, requestId },
+      responseType: "fs.entry.download.response",
+      accept: (payload) => {
+        if (!payload.success || !payload.kind || payload.fileName === null) {
+          throw new Error(payload.error ?? "Download failed.");
+        }
+        return {
+          kind: payload.kind,
+          fileName: payload.fileName,
+          mimeType: payload.mimeType ?? "application/octet-stream",
+          size: payload.size,
+        };
+      },
+    });
+  }
+
+  /**
+   * Transport lifecycle for one daemon -> client binary transfer, shared by every operation
+   * that streams over the binary channel.
+   *
+   * What lives here is only what is the same for all of them: registering the sink before the
+   * request is sent so the metadata response and the frames behind it land on a receiver that
+   * already exists, acking every 2 MiB and at end-of-stream, wiring the abort signal to a
+   * `fs.transfer.cancel`, and tearing all of it down. Response validation and result mapping
+   * stay with the caller — `kind`, `fileName` and the rest are its semantics, not the
+   * transport's.
+   */
+
+  async uploadEntry(input: UploadEntryInput): Promise<UploadEntryResult> {
+    const requestId = this.createRequestId(input.requestId);
+    const modifiedAt = input.modifiedAt ?? new Date().toISOString();
+    const flow = new TransferFlowControl();
+    this.activeUploadFlows.set(requestId, flow);
+
+    const onAbortSignal = () => {
+      this.sendSessionMessage({ type: "fs.transfer.cancel", requestId });
+      flow.cancel();
+    };
+    input.signal?.addEventListener("abort", onAbortSignal, { once: true });
+
+    try {
+      const responsePromise = this.sendCorrelatedRequest({
+        requestId,
+        message: {
+          type: "fs.entry.upload.request",
+          cwd: input.cwd,
+          path: input.path,
+          mimeType: input.mimeType,
+          size: input.bytes.byteLength,
+          modifiedAt,
+          overwrite: input.overwrite ?? "fail",
+          createMissingDirectories: input.createMissingDirectories ?? false,
+          requestId,
+        },
+        responseType: "fs.entry.upload.response",
+        options: { skipQueue: true },
+        // The daemon answers only once every byte is committed, so the default RPC deadline
+        // would fail a large upload that is progressing normally. Allow for a slow link —
+        // 256 KiB/s — and never go below the default. A dead connection is settled by
+        // clearWaiters rather than by this timer.
+        timeout: Math.max(
+          DEFAULT_SESSION_RPC_TIMEOUT_MS,
+          Math.ceil(input.bytes.byteLength / (256 * 1024)) * 1000,
+        ),
+      });
+      // The daemon can refuse before acking a single byte. Nothing would then release the
+      // send loop from its window, so watch the response and cancel the flow, keeping the
+      // real reason to throw instead of a generic cancellation.
+      let earlyFailure: Error | null = null;
+      void responsePromise
+        .then((payload) => {
+          if (!payload.success || payload.path === null) {
+            earlyFailure = new Error(payload.error ?? "Upload failed.");
+            flow.cancel();
+          }
+          return payload;
+        })
+        .catch((error: unknown) => {
+          earlyFailure = error instanceof Error ? error : new Error(String(error));
+          flow.cancel();
+        });
+
+      this.sendBinaryFrame(
+        encodeFileTransferFrame({
+          opcode: FileTransferOpcode.FileBegin,
+          requestId,
+          metadata: {
+            mime: input.mimeType,
+            size: input.bytes.byteLength,
+            encoding: "binary",
+            modifiedAt,
+          },
+        }),
+      );
+
+      const chunkSize = input.chunkSize ?? 256 * 1024;
+      for (let offset = 0; offset < input.bytes.byteLength; offset += chunkSize) {
+        await flow.awaitWindow();
+        if (flow.isCancelled) {
+          throw earlyFailure ?? new Error("Upload cancelled.");
+        }
+        const chunk = input.bytes.subarray(
+          offset,
+          Math.min(offset + chunkSize, input.bytes.byteLength),
+        );
+        this.sendBinaryFrame(
+          encodeFileTransferFrame({
+            opcode: FileTransferOpcode.FileChunk,
+            requestId,
+            payload: chunk,
+          }),
+        );
+        flow.recordSent(chunk.byteLength);
+      }
+
+      this.sendBinaryFrame(
+        encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId }),
+      );
+
+      const payload = await responsePromise;
+      if (!payload.success || payload.path === null) {
+        throw new Error(payload.error ?? "Upload failed.");
+      }
+      return {
+        path: payload.path,
+        size: payload.size ?? input.bytes.byteLength,
+        modifiedAt: payload.modifiedAt ?? modifiedAt,
+        revision: payload.revision,
+      };
+    } finally {
+      input.signal?.removeEventListener("abort", onAbortSignal);
+      this.activeUploadFlows.delete(requestId);
+    }
+  }
+
+  observeNoteChanges(options?: { signal?: AbortSignal; notifications?: boolean }) {
+    return this.observeEvents(["note.changed"], options);
+  }
+
+  /** Gate on `server_info.features.artifactInvalidation` before calling. */
+
+  observeArtifactChanges(options?: { signal?: AbortSignal }) {
+    return this.observeEvents(["artifact.changed"], options);
+  }
 
   async setProjectIcon(
     projectId: string,
@@ -4631,7 +5063,6 @@ export class DaemonClientCore {
     }
     return { agentToolsEnabled: payload.agentToolsEnabled };
   }
-
 
   async setWorkspaceMetadata(
     workspaceId: string,
@@ -8994,7 +9425,27 @@ export class DaemonClientCore {
     return true;
   }
 
+  private handleTransferFlowMessage(msg: SessionOutboundMessage): void {
+    if (msg.type === "fs.transfer.ack") {
+      this.activeUploadFlows.get(msg.requestId)?.onAck(msg.bytesReceived);
+    }
+
+    if (msg.type === "fs.transfer.cancel") {
+      this.activeUploadFlows.get(msg.requestId)?.cancel();
+      this.activeDownloadAborts.get(msg.requestId)?.(
+        new Error("The host cancelled this transfer."),
+      );
+    }
+  }
+
   private handleFileTransferFrame(frame: FileTransferFrame): void {
+    const sink = this.binaryFileSinks.get(frame.requestId);
+    if (sink) {
+      if (frame.opcode === FileTransferOpcode.FileBegin) sink.onBegin?.(frame.metadata);
+      else if (frame.opcode === FileTransferOpcode.FileChunk) sink.onChunk(frame.payload);
+      else sink.onEnd();
+      return;
+    }
     if (frame.opcode === FileTransferOpcode.FileBegin) {
       const pending = this.pendingBinaryFileReads.get(frame.requestId);
       if (!pending) {
@@ -9295,6 +9746,7 @@ export class DaemonClientCore {
   }
 
   private handleSessionMessage(msg: SessionOutboundMessage): void {
+    this.handleTransferFlowMessage(msg);
     msg = this.owned.normalize(msg);
     msg = this.legacyProviderOptions()?.normalize(msg) ?? msg;
     if (

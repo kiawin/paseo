@@ -55,7 +55,11 @@ import { CONTROL_HEIGHTS } from "@/components/ui/control-geometry";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useWorkspaceTabLayout } from "@/screens/workspace/use-workspace-tab-layout";
-import { retainWorkspaceTabMeasuredWidth } from "@/screens/workspace/workspace-tab-layout";
+import {
+  retainWorkspaceTabMeasuredWidth,
+  selectedWorkspaceTabOffset,
+  workspaceTabRevealOffset,
+} from "@/screens/workspace/workspace-tab-layout";
 import {
   WorkspaceTabPresentationResolver,
   WorkspaceTabIcon,
@@ -465,6 +469,32 @@ function TabContextMenuItem({
       {entry.label}
     </ContextMenuItem>
   );
+}
+
+function revealSelectedWebTab(scroll: ScrollView | null): boolean {
+  if (!isWeb || !scroll) return false;
+  const node = scroll.getScrollableNode();
+  if (!(node instanceof HTMLElement)) return false;
+  const selected = node.querySelector('[aria-selected="true"]');
+  if (!(selected instanceof HTMLElement)) return false;
+  const viewport = node.getBoundingClientRect();
+  const tab = selected.getBoundingClientRect();
+  const offset = workspaceTabRevealOffset({
+    scrollOffset: node.scrollLeft,
+    viewportStart: viewport.left,
+    viewportEnd: viewport.right,
+    tabStart: tab.left,
+    tabEnd: tab.right,
+  });
+  if (offset !== null) scroll.scrollTo({ x: offset, animated: false });
+  return true;
+}
+
+function selectedTabKeyAt(
+  tabs: readonly WorkspaceDesktopTabRowItem[],
+  index: number,
+): string | null {
+  return tabs[index]?.tab.key ?? null;
 }
 
 function tabKeyExtractor(tab: WorkspaceDesktopTabRowItem) {
@@ -1145,7 +1175,7 @@ function ResolvedWorkspaceDesktopTabsRow({
   const showCloseButtons = useSettings((settings) => settings.showTabCloseButton);
   const explorerTabDisplay = useSettings((settings) => settings.explorerTabDisplay);
   // Only the Explorer rail is configurable; workspace panes always show icon and name.
-  const tabDisplay: ExplorerTabDisplay = host === "explorer" ? explorerTabDisplay : "iconAndName";
+  const tabDisplay = resolveTabDisplay(host, explorerTabDisplay);
   const showTabIcons = tabDisplay !== "name";
   const showTabLabels = tabDisplay !== "icon";
   const newTabKeys = useShortcutKeys("workspace-tab-new");
@@ -1311,18 +1341,10 @@ function ResolvedWorkspaceDesktopTabsRow({
     [],
   );
 
-  const displayedTabs = useMemo(() => {
-    if (!trackSnapshot) {
-      return EMPTY_RESOLVED_TAB_ROWS;
-    }
-    const currentTabs = new Map(
-      tabs.map((tab, index) => [tab.tab.key, { tab, label: tabLabels[index]?.label }]),
-    );
-    return trackSnapshot.tabs.map((snapshotTab, index) => {
-      const current = currentTabs.get(snapshotTab.tab.key);
-      return current?.label === trackSnapshot.labels[index]?.label ? current.tab : snapshotTab;
-    });
-  }, [tabLabels, tabs, trackSnapshot]);
+  const displayedTabs = useMemo(
+    () => resolveDisplayedTabs(trackSnapshot, tabs, tabLabels),
+    [tabLabels, tabs, trackSnapshot],
+  );
 
   const { layout } = useWorkspaceTabLayout({
     tabLabelWidths: trackSnapshot?.labelWidths ?? [],
@@ -1337,6 +1359,35 @@ function ResolvedWorkspaceDesktopTabsRow({
       tabsScrollRef.current?.scrollTo({ x: 0, animated: false });
     }
   }, [layout.requiresHorizontalScrollFallback]);
+
+  const selectedTabIndex = displayedTabs.findIndex((item) => item.isActive);
+  const selectedTabKey = selectedTabKeyAt(displayedTabs, selectedTabIndex);
+  const lastRevealedTab = useRef<string | null>(null);
+  useEffect(() => {
+    if (shouldResetSelectedTabReveal(host, layout.requiresHorizontalScrollFallback)) {
+      lastRevealedTab.current = null;
+      return;
+    }
+    if (
+      !shouldRevealSelectedTab({
+        selectedTabIndex,
+        selectedTabKey,
+        layoutItemCount: layout.items.length,
+        displayedTabCount: displayedTabs.length,
+        lastRevealedTabKey: lastRevealedTab.current,
+      })
+    )
+      return;
+    lastRevealedTab.current = selectedTabKey;
+    if (revealSelectedWebTab(tabsScrollRef.current)) return;
+    const x = selectedWorkspaceTabOffset(
+      layout.items,
+      selectedTabIndex,
+      layoutMetrics.tabGap,
+      layoutMetrics.rowPaddingHorizontal,
+    );
+    tabsScrollRef.current?.scrollTo({ x, animated: false });
+  }, [host, layout, layoutMetrics, selectedTabIndex, selectedTabKey, displayedTabs.length]);
 
   const handleDragEnd = useCallback(
     (nextTabs: ResolvedWorkspaceDesktopTabRowItem[]) => {
@@ -1551,6 +1602,47 @@ function ResolvedWorkspaceDesktopTabsRow({
   );
 
   return <RenderProfile id="WorkspaceDesktopTabsRow">{row}</RenderProfile>;
+}
+
+function shouldRevealSelectedTab(input: {
+  selectedTabIndex: number;
+  selectedTabKey: string | null;
+  layoutItemCount: number;
+  displayedTabCount: number;
+  lastRevealedTabKey: string | null;
+}): boolean {
+  return (
+    input.selectedTabIndex >= 0 &&
+    input.selectedTabKey !== null &&
+    input.layoutItemCount === input.displayedTabCount &&
+    input.lastRevealedTabKey !== input.selectedTabKey
+  );
+}
+
+function resolveDisplayedTabs(
+  trackSnapshot: WorkspaceTabTrackSnapshot | null,
+  tabs: readonly ResolvedWorkspaceDesktopTabRowItem[],
+  tabLabels: readonly { key: string; label: string; modified: boolean }[],
+): ResolvedWorkspaceDesktopTabRowItem[] {
+  if (!trackSnapshot) return EMPTY_RESOLVED_TAB_ROWS;
+  const currentTabs = new Map(
+    tabs.map((tab, index) => [tab.tab.key, { tab, label: tabLabels[index]?.label }]),
+  );
+  return trackSnapshot.tabs.map((snapshotTab, index) => {
+    const current = currentTabs.get(snapshotTab.tab.key);
+    return current?.label === trackSnapshot.labels[index]?.label ? current.tab : snapshotTab;
+  });
+}
+
+function shouldResetSelectedTabReveal(host: PaneHost, requiresScrollFallback: boolean): boolean {
+  return host !== "explorer" || !requiresScrollFallback;
+}
+
+function resolveTabDisplay(
+  host: PaneHost,
+  explorerTabDisplay: ExplorerTabDisplay,
+): ExplorerTabDisplay {
+  return host === "explorer" ? explorerTabDisplay : "iconAndName";
 }
 function ResolvedDesktopTabChip({
   serverId,

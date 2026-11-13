@@ -25,16 +25,24 @@ const agentNotificationSourceSchema = z.object({
   title: z.string().min(1).optional(),
   event: z.enum(["finished", "errored", "permission-required", "closed"]),
 });
+const browserRecordingSourceSchema = z.object({
+  kind: z.literal("browser-recording"),
+  agentId: agentIdSchema,
+  serverId: z.string().min(1).optional(),
+  title: z.string().min(1).optional(),
+});
 /** Senders a delivery names. A schedule fire is marked by the schedule module alone. */
 export const agentPromptSourceSchema = z.discriminatedUnion("kind", [
   changeRequestSourceSchema,
   agentMessageSourceSchema,
   agentNotificationSourceSchema,
+  browserRecordingSourceSchema,
 ]);
 const markedSourceSchema = z.discriminatedUnion("kind", [
   changeRequestSourceSchema,
   agentMessageSourceSchema,
   agentNotificationSourceSchema,
+  browserRecordingSourceSchema,
   z.object({ kind: z.literal("schedule") }),
 ]);
 export type AgentPromptSource = z.infer<typeof agentPromptSourceSchema>;
@@ -382,69 +390,13 @@ export function projectedMessageIds(item: AgentTimelineItem): string[] {
  * The daemon decides how each delivered message reads: a person's text and peer messages are
  * messages, and everything the daemon reports is a completed plain-text tool call.
  */
-function projectAgentMessage(
-  item: Extract<AgentTimelineItem, { type: "user_message" }>,
-  message: AgentMessage,
-): AgentTimelineItem {
-  const { source } = message;
-  if (!source) return { ...item, text: message.text, clientMessageId: message.id };
-  switch (source.kind) {
-    case "schedule":
-      return {
-        type: "tool_call",
-        callId: `paseo-system:${message.id}`,
-        name: "heartbeat",
-        status: "completed",
-        error: null,
-        detail: { type: "plain_text", text: message.text, icon: "sparkles" },
-      };
-    case "change-request-update":
-      return {
-        type: "tool_call",
-        callId: `${CHANGE_REQUEST_CALL}${message.id}`,
-        name: "change_request_update",
-        status: "completed",
-        error: null,
-        detail: { type: "plain_text", label: source.url, text: message.text },
-      };
-    case "agent-notification":
-      return {
-        type: "tool_call",
-        callId: `${AGENT_MESSAGE_CALL}${message.id}`,
-        name: NOTIFICATION_TOOL_NAMES[source.event],
-        status: "completed",
-        error: null,
-        detail: {
-          type: "plain_text",
-          label: source.title ?? source.agentId,
-          text: message.text,
-          icon: "bot",
-        },
-      };
-    case "agent-message":
-      return {
-        type: "tool_call",
-        callId: `${AGENT_MESSAGE_CALL}${message.id}`,
-        // The wire has no sender on a user message, so clients render this as a "Sent by"
-        // bubble. Older clients that predate the bubble expand the plain-text body.
-        agentMessage: {
-          event: "message",
-          sender: {
-            id: source.agentId,
-            ...(source.serverId ? { serverId: source.serverId } : {}),
-            ...(source.title ? { title: source.title } : {}),
-          },
-          text: message.text,
-        },
-        name: "agent_message",
-        status: "completed",
-        error: null,
-        detail: { type: "plain_text", text: message.text, icon: "bot" },
-      };
-  }
-}
-
 /** Mark a schedule fire so the receiving agent reads it as daemon context, not a user turn. */
 export function formatSystemNotificationPrompt(body: string): string {
   return formatAgentMessage({ id: randomUUID(), source: { kind: "schedule" }, text: body });
+}
+
+const SYSTEM_ENVELOPE_PATTERN = /^<paseo-system>\n[\s\S]*\n<\/paseo-system>$/;
+
+export function isSystemInjectedEnvelope(text: string): boolean {
+  return SYSTEM_ENVELOPE_PATTERN.test(text);
 }

@@ -277,7 +277,7 @@ function addHostProjects(
         isOnline: host.isOnline,
         workspaces: [],
         customIconRevision: placement.customIconRevision,
-        worktreeLocation: customName?.worktreeLocation ?? null,
+        ...hostProjectSettings(customName),
         iconRevision: placement.iconRevision,
         projectRoot: repoRootByProjectId.get(projectId) ?? "",
       });
