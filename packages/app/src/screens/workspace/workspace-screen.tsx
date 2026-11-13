@@ -73,7 +73,6 @@ import { useNavigateToImportedAgent } from "@/hooks/use-import-session";
 import { useToast } from "@/contexts/toast-context";
 import { useOpenOutsideWorkspaceFolder } from "@/workspace/open-in-file-manager/outside-folder";
 import { useWorktreeRemoval } from "@/workspace/use-worktree-removal";
-import { getOrCreateClientId } from "@/utils/client-id";
 import { selectIsAgentListOpen, usePanelStore } from "@/stores/panel-store";
 import { toggleDesktopSidebarsWithCheckoutIntent } from "@/utils/desktop-sidebar-toggle";
 import {
@@ -1917,8 +1916,8 @@ function WorkspaceScreenContent({
 
   const openUrlInBrowserTab = useOpenUrlInWorkspaceBrowserTab(workspace.key);
   const handleOpenUrlInBrowserTab = useCallback(
-    (url: string, request?: { sourceBrowserId?: string }) => {
-      if (!request?.sourceBrowserId) {
+    (url: string, request?: { sourceBrowserId: string; browserId?: string }) => {
+      if (!request) {
         openUrlInBrowserTab?.(url);
         return;
       }
@@ -1926,6 +1925,7 @@ function WorkspaceScreenContent({
       const sourceRecord = getBrowserRecord(request.sourceBrowserId);
       const { browserId } = createWorkspaceBrowser({
         initialUrl: url,
+        browserId: request.browserId,
         profileSlug: sourceRecord?.profileSlug,
         ...(sourceRecord?.routingMode ? { routingMode: sourceRecord.routingMode } : {}),
       });

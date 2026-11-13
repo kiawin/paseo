@@ -24,36 +24,36 @@ export type ClosedTabsByWorkspace = Readonly<
   Record<string, readonly ClosedWorkspaceTabEntry[] | undefined>
 >;
 
+const recoverableClosedTabKinds = {
+  terminal: false,
+  draft: false,
+  note_draft: false,
+  new_tab: false,
+  browser: false,
+  agent: true,
+  provider_subagent: true,
+  changes_tree: true,
+  files: true,
+  pull_request: true,
+  artifacts: true,
+  artifact: true,
+  notes: true,
+  note: true,
+  recordings: true,
+  file: true,
+  working_diff: true,
+  plugin: true,
+  setup: true,
+  commit_diff: true,
+} satisfies Record<WorkspaceTabTarget["kind"], boolean>;
+
 /**
  * Tabs whose contents can be restored without reviving a dead process, discarded draft,
  * ephemeral launcher, or destroyed resident browser view.
  */
 export function isRecoverableClosedTabTarget(target: WorkspaceTabTarget): boolean {
-  switch (target.kind) {
-    case "terminal":
-    case "draft":
-    case "note_draft":
-    case "new_tab":
-    case "browser":
-      return false;
-    case "agent":
-    case "provider_subagent":
-    case "changes_tree":
-    case "files":
-    case "pull_request":
-    case "artifacts":
-    case "artifact":
-    case "notes":
-    case "note":
-    case "file":
-    case "working_diff":
-    case "plugin":
-    case "setup":
-    case "commit_diff":
-      return true;
-  }
+  return recoverableClosedTabKinds[target.kind];
 }
-
 export function createClosedWorkspaceTabsStore() {
   const store = createStore<ClosedTabsByWorkspace>(() => ({}));
   // Active Undo batches keep every closed tab from the batch (uncapped) so bulk Undo
