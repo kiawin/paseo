@@ -647,11 +647,13 @@ Speaks text to the user via daemon-managed TTS and blocks until playback complet
 
 ## Browser tools {#browser-tools}
 
-All 23 `browser_*` tools are `agent`-scoped, bound to the calling agent's workspace, and opt-in via `daemon.tools.groups.browser: true`.
+All 25 `browser_*` tools are `agent`-scoped, bound to the calling agent's workspace, and opt-in via `daemon.tools.groups.browser: true`.
 
 - **`browserId`** identifies an open tab (returned by `browser_new_tab` or `browser_list_tabs`) and is required by every tab-scoped tool.
 - **`ref`** identifies an element (`@eN`, for example `@e3`) from the latest `browser_snapshot` of the same tab. Refs expire when the page changes.
 - Every tool response includes any **dialogs** opened during the call (alerts are accepted; confirm, prompt, and beforeunload dialogs are dismissed).
+
+See [Recording](/docs/browser#recording) for `browser_record_start` and `browser_record_stop`.
 
 **Common browser error codes**:
 

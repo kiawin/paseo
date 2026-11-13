@@ -561,7 +561,13 @@ async function resolvePromptSource(
   manager: Pick<AgentManager, "getAgent">,
   storage: AgentStorage,
 ): Promise<AgentPromptSource | undefined> {
-  if (!source || source.kind === "change-request-update" || source.title) return source;
+  if (
+    !source ||
+    source.kind === "change-request-update" ||
+    source.kind === "browser-recording" ||
+    source.title
+  )
+    return source;
   const title = await resolveLocalSenderTitle(source.agentId, manager, storage);
   return title ? { ...source, title } : source;
 }
