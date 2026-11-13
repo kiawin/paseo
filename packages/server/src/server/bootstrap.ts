@@ -3,6 +3,7 @@ import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery, createResumeDispatch } from "./agent/restart-recovery/index.js";
 import { unarchiveAgentState } from "./agent/agent-prompt.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
+import { RecordingShareStore } from "./recording-share/store.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
 import {
   agentSubscriptionsSchema,
@@ -519,6 +520,7 @@ export interface PaseoDaemonDependencies {
   hubRelationshipRetryPolicy?: HubRelationshipRetryPolicy;
   createHubDaemonId?: () => string;
   startOwnerListener?: typeof startOwnerListener;
+  onWebSocketServerReady?: (server: VoiceAssistantWebSocketServer) => void;
   serverFeatureOverrides?: {
     daemonStatusRpc?: boolean;
     relayConfig?: boolean;
@@ -819,7 +821,9 @@ async function assemblePaseoDaemon({
     logger.error({ err: error }, "Failed to maintain orchestration skills at startup");
   });
   const browserToolsPolicy = new DaemonConfigBrowserToolsPolicy(daemonConfigStore);
-  const browserToolsBroker = new BrowserToolsBroker({});
+  const browserToolsBroker = new BrowserToolsBroker({
+    isEnabled: () => browserToolsPolicy.isEnabled(),
+  });
   const tunnelManager = new TunnelManager({ logger });
   const pluginRuntime: PluginService = new PluginService(logger, daemonConfigStore, daemonVersion, {
     tunnelManager,
@@ -1438,6 +1442,9 @@ async function assemblePaseoDaemon({
     logger,
   });
   await workspaceLabelService.initialize();
+  await new RecordingShareStore(config.paseoHome).recover().catch((error: unknown) => {
+    logger.error({ err: error }, "Recording share recovery failed");
+  });
   await artifactStore.initialize();
   subscribeArtifactCascade(projectRegistry, artifactStore);
   await noteStore.initialize();
@@ -1669,7 +1676,7 @@ async function assemblePaseoDaemon({
         worktreesRoot: config.worktreesRoot,
         resolveWorktreeLocation: (repoRoot) =>
           resolveProjectWorktreeLocation(projectRegistry, repoRoot),
-        createPaseoWorktree: async (workflowInput, workflowOptions) => {
+        createPaseoWorktree: async (workflowInput) => {
           return createRegisteredPaseoWorktree(workflowInput, {
             lifecycle: pluginRuntime,
             worktreeManagers: pluginRuntime,
@@ -2260,6 +2267,18 @@ async function assemblePaseoDaemon({
         res.status(404).json({ error: "Agent MCP endpoint disabled" });
         return;
       }
+      if (config.mcpDebug) {
+        logger.debug(
+          {
+            method: req.method,
+            url: req.originalUrl,
+            sessionId: req.header("mcp-session-id"),
+            authorization: req.header("authorization") ? MCP_DEBUG_SECRET : undefined,
+            body: describeMcpDebugPayload(req.body),
+          },
+          "Agent MCP request",
+        );
+      }
       if (req.method === "POST" && !req.is("application/json")) {
         res.status(415).json({ error: "Unsupported media type" });
         return;
@@ -2557,6 +2576,7 @@ async function assemblePaseoDaemon({
             });
             await listeners.apply(config.listen);
             wsServer.beginAcceptingConnections();
+            dependencies.onWebSocketServerReady?.(wsServer);
             const relaySecurityLogger = logger.child({ module: "relay-security" });
             relayRuntime = createRelayRuntime({
               config: {

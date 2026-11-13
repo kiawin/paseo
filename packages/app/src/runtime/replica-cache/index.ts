@@ -14,6 +14,7 @@ import {
   UserMessageAuthorSchema,
   type NoteRecordPayload,
   WorkspaceGitHubRuntimePayloadSchema,
+  WorktreeLocationSchema,
 } from "@getpaseo/protocol/messages";
 import { AgentProviderSchema } from "@getpaseo/protocol/provider-manifest";
 import type { PluginTimelineData } from "@getpaseo/plugin";
