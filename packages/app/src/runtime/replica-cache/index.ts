@@ -13,6 +13,7 @@ import {
   UserMessageAuthorSchema,
   type NoteRecordPayload,
   WorkspaceGitHubRuntimePayloadSchema,
+  WorktreeLocationSchema,
 } from "@getpaseo/protocol/messages";
 import { AccessAccountSummarySchema, type AccessAccountSummary } from "@getpaseo/protocol/access";
 import { AgentProviderSchema } from "@getpaseo/protocol/provider-manifest";

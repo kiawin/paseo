@@ -14,6 +14,8 @@ Un-encodable persistence, downgrade, caching, and priority-lane invariants acros
 
 - **Notes:** Note bodies use a hash of the exact project ID for their directory because legacy IDs can contain paths or remote names. See [notes.md](notes.md).
 
+- **Browser recordings:** Desktop stores the original in `userData`. Shared copies are stored on the destination daemon. See [browser-recording.md](browser-recording.md#storage-and-sharing).
+
 ## Daemon database
 
 `$PASEO_HOME/paseo.db` uses `node:sqlite` (requires Node 22.16 or newer) and stores agents, workspaces, timelines, message queues, receipts, subscriptions, access control, and MCP tokens.

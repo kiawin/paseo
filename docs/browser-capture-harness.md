@@ -1,5 +1,7 @@
 # Browser Capture Harness
 
+For recording behavior and platform evidence, see [Browser recording](browser-recording.md).
+
 The capture harness verifies real-Electron compositor behavior that unit tests cannot see. Artifacts (`results.json` and PNGs) are written to `packages/desktop/capture-harness/out/`.
 
 ```bash
@@ -22,3 +24,10 @@ Build desktop main before `automation` so the production guest preload exists. O
 - **macOS focus policy:** Call `app.setActivationPolicy("accessory")` before creating windows, create windows hidden, and reveal with `showInactive()` on `ready-to-show`. Do not switch to `show()`, `focus()`, or `app.focus()`.
 
 Known open limitation: full-page screenshot repetition is tracked in [#3196](https://github.com/getpaseo/paseo/issues/3196).
+
+The recording group uses separate Electron processes to verify restart recovery. It runs synthetic
+root and popup pages in a shared profile partition.
+
+```bash
+PASEO_CAPTURE_HARNESS_GROUP=recording npm run capture-harness --workspace=@getpaseo/desktop
+```

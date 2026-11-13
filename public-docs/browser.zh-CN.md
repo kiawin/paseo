@@ -64,7 +64,7 @@ Paseo 中的 Agent 可以操作 Paseo 桌面应用里的真实浏览器标签页
 
 可交互元素带有 `@e2`、`@e3` 这样的引用。Agent 将这些引用传给 `browser_click`、`browser_fill` 等交互工具。引用来自该标签页的最新快照，页面变化后即会失效；使用过期引用会返回错误，而不会误操作到其他元素。
 
-对于无障碍树无法呈现的视觉细节，Agent 会调用 `browser_screenshot`。对于运行时诊断，`browser_logs` 会返回控制台消息和网络耗时。全部 23 个 `browser_*` 工具、参数及错误码均记录在 [MCP 浏览器工具参考](/docs/reference/mcp#browser-tools)中。
+对于无障碍树无法呈现的视觉细节，Agent 会调用 `browser_screenshot`。对于运行时诊断，`browser_logs` 会返回控制台消息和网络耗时。全部 25 个 `browser_*` 工具、参数及错误码均记录在 [MCP 浏览器工具参考](/docs/reference/mcp#browser-tools)中。
 
 ## 安全边界 {#security-boundaries}
 
@@ -81,3 +81,14 @@ Paseo 中的 Agent 可以操作 Paseo 桌面应用里的真实浏览器标签页
 - **不想额外安装配置**：浏览器工具内置在 Paseo 中，无需单独安装 MCP 服务器或 CLI。
 
 当浏览器自动化需要独立运行时（例如无头 CI 流水线、已有的自动化测试套件，或不依赖 Paseo 桌面会话的浏览器脚本），请选择 Playwright 或 `agent-browser` 等独立工具。
+
+## 录制 {#recording}
+
+| 工具                   | 参数                | 用途                                                                                                  |
+| ---------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `browser_record_start` | `browserId, audio?` | 开始录制该标签页及其打开的标签页和弹窗：视频、网络流量、导航和交互。                                  |
+| `browser_record_stop`  | `browserId`         | 停止录制并开始把录制复制到 Agent 所在的主机。之后 Paseo 会给 Agent 发送消息，附上清单路径或失败原因。 |
+
+Agent 用这些工具录制 QA 证据。录制由桌面应用完成，所以浏览器主机必须是 Paseo Desktop。录制可能包含 cookie、访问令牌和隐私数据；启用浏览器工具后，Agent 可以直接录制，不会每次询问。录制进行时工具栏会显示。
+
+Agent 只能停止它自己开始的录制。你可以随时在浏览器工具栏中停止任何录制。每份副本都显示在 **Recordings** 中对应的录制下，你可以在那里删除它。不使用 MCP 的 Agent 可以通过 `paseo browser tabs` 和 `paseo browser record start|stop <browserId>` 使用同样的命令。

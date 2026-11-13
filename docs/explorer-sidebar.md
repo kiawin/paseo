@@ -9,7 +9,7 @@ externally.
 
 ## Compatibility & Ownership
 
-Files, Changes, [Artifacts](artifacts.md), and [Notes](notes.md) are singleton Explorer views. Files and Changes are the defaults.
+Files, Changes, [Artifacts](artifacts.md), [Notes](notes.md), and [Recordings](browser-recording.md) are singleton Explorer views. Files and Changes are the defaults.
 
 - Persisted layouts keep the literal `"explorer"` pane id and `explorerPaneIdByWorkspace`.
 - Explorer can never replace the main workspace canvas, even when visible or restoring a saved layout.

@@ -49,6 +49,11 @@ import {
   isAuthenticationRequest,
 } from "./authentication/index.js";
 import type { BrowserToolsBroker } from "./browser-tools/broker.js";
+import { browserToolsFailure, type BrowserToolsResponsePayload } from "./browser-tools/errors.js";
+import {
+  buildRecordingShareNoticePrompt,
+  type RecordingShareNotice,
+} from "./recording-share/notice.js";
 import { BrowserAutomationHostCapabilitySchema } from "@getpaseo/protocol/browser-automation/capabilities";
 import type {
   SessionEventSubscription,
@@ -71,7 +76,11 @@ import {
 } from "./agent/background-work/index.js";
 import { WorkspaceSetupObservation } from "./workspace-setup-observation.js";
 import { ensureDirectory } from "./ensure-directory.js";
-import { SessionDelivery, type OwnedSubscription } from "./session/owned-subscriptions/index.js";
+import {
+  SessionDelivery,
+  type OwnedOperation,
+  type OwnedSubscription,
+} from "./session/owned-subscriptions/index.js";
 import {
   createAgentQueueBackend,
   toQueuedAgentMessagePayload,
@@ -299,6 +308,7 @@ import {
 import type { FileObserver } from "./file-explorer/observer.js";
 import type { ProjectConfigStore } from "../utils/paseo-config-file.js";
 import { WorkspaceFilesSession } from "./session/files/workspace-files-session.js";
+import { RecordingShareStore } from "./recording-share/store.js";
 import { ArtifactsSession } from "./session/artifacts/artifacts-session.js";
 import type { ArtifactStore } from "./artifact-store.js";
 import { NotesSession } from "./session/notes/notes-session.js";
@@ -1161,6 +1171,10 @@ export class Session {
   private readonly usageSession: UsageSession;
   private readonly speechModelsSession: SpeechModelsSession;
   private readonly workspaceFilesSession: WorkspaceFilesSession;
+  private readonly recordingShares: RecordingShareStore;
+  private readonly recordingShareOwners = new Map<string, OwnedOperation>();
+  // Agent-run copies whose recipient is prompted once the copy settles.
+  private readonly recordingShareNotices = new Map<string, RecordingShareNotice>();
   private readonly artifactsSession: ArtifactsSession;
   private readonly notesSession: NotesSession;
   private readonly agentConfigSession: AgentConfigSession;
@@ -1316,6 +1330,9 @@ export class Session {
     });
     this.workspaceFileObserver = options.workspaceFileObserver;
     this.projectConfigStore = options.projectConfigStore;
+    this.recordingShares = new RecordingShareStore(paseoHome, (error) =>
+      this.sessionLogger.error({ err: error }, "Recording share cleanup failed"),
+    );
     this.workspaceFilesSession = new WorkspaceFilesSession({
       host: {
         emit: (msg, source) => this.emitForSource(msg, source),
@@ -3677,6 +3694,50 @@ export class Session {
     }
   }
 
+  private async executeBrowserTools(
+    request: Extract<SessionInboundMessage, { type: "browser.tools.execute.request" }>,
+  ): Promise<void> {
+    const respond = (response: BrowserToolsResponsePayload) =>
+      this.emit({
+        type: "browser.tools.execute.response",
+        payload: { requestId: request.requestId, response },
+      });
+    if (!this.browserToolsBroker) {
+      respond(
+        browserToolsFailure({
+          requestId: request.requestId,
+          code: "browser_unsupported",
+          message: "Browser tools are unavailable on this host.",
+        }),
+      );
+      return;
+    }
+    const agent = request.agentId ? this.agentManager.getAgent(request.agentId) : null;
+    if (request.agentId && !agent) {
+      respond(
+        browserToolsFailure({
+          requestId: request.requestId,
+          code: "browser_denied",
+          message: `Agent ${request.agentId} was not found on this host.`,
+        }),
+      );
+      return;
+    }
+    respond(
+      await this.browserToolsBroker.execute({
+        command: request.command,
+        ...(agent
+          ? {
+              agentId: agent.id,
+              cwd: agent.cwd,
+              ...(agent.workspaceId ? { workspaceId: agent.workspaceId } : {}),
+            }
+          : {}),
+        ...(request.browserHostId ? { browserHostId: request.browserHostId } : {}),
+      }),
+    );
+  }
+
   private async subscribeWorkspaceSetup(
     request: Extract<SessionInboundMessage, { type: "workspace.setup.subscribe.request" }>,
   ): Promise<void> {
@@ -3759,6 +3820,7 @@ export class Session {
     if (msg.type === "browser.host.register.request") return this.registerBrowserHost(msg);
     if (msg.type === "provider.installation.update.subscribe.request")
       return this.subscribeProviderUpdates(msg);
+    if (msg.type === "browser.tools.execute.request") return this.executeBrowserTools(msg);
     if (msg.type === "browser.automation.execute.response") {
       if (source)
         this.browserToolsBroker?.receiveResponse(
@@ -3803,10 +3865,7 @@ export class Session {
       this.dispatchProjectSettingsMessage(msg) ??
       this.dispatchConfigMessage(msg, source) ??
       this.dispatchCheckoutMessage(msg) ??
-      this.dispatchWorkspaceLifecycleMessage(msg) ??
-      this.dispatchWorkspaceFileMessage(msg, source) ??
-      this.dispatchArtifactMessage(msg, source) ??
-      this.dispatchNoteMessage(msg, source) ??
+      this.dispatchWorkspaceContentMessage(msg, source) ??
       this.dispatchProviderMessage(msg) ??
       this.dispatchOrchestrationSkillsMessage(msg) ??
       this.dispatchPluginDirectoryMessage(msg) ??
@@ -3815,6 +3874,35 @@ export class Session {
       this.dispatchHostServiceMessage(msg) ??
       this.dispatchMiscMessage(msg);
     if (promise) await promise;
+  }
+
+  private dispatchWorkspaceContentMessage(
+    msg: SessionInboundMessage,
+    source?: object,
+  ): Promise<void> | undefined {
+    const transferRequest =
+      msg.type === "fs.entry.upload.request" ||
+      msg.type === "fs.entry.download.request" ||
+      msg.type === "file.upload.request" ||
+      msg.type === "artifact.entry.download.request";
+    if (transferRequest && this.recordingShares.hasUpload(msg.requestId)) {
+      this.emit({
+        type: "rpc_error",
+        payload: {
+          requestId: msg.requestId,
+          requestType: msg.type,
+          error: "Transfer identifier is already in use",
+        },
+      });
+      return Promise.resolve();
+    }
+    return (
+      this.dispatchWorkspaceLifecycleMessage(msg) ??
+      this.dispatchWorkspaceFileMessage(msg, source) ??
+      this.dispatchRecordingShareMessage(msg) ??
+      this.dispatchArtifactMessage(msg, source) ??
+      this.dispatchNoteMessage(msg, source)
+    );
   }
 
   private dispatchAgentObservationMessage(
@@ -4714,15 +4802,16 @@ export class Session {
         return this.handleWorkspacePinSetRequest(msg.workspaceId, msg.pinned, msg.requestId);
       case "workspace.base_branch.set.request":
         return this.handleWorkspaceBaseBranchSetRequest(msg);
-      case "workspace.agentTools.set.request":
-        return this.handleWorkspaceAgentToolsSetRequest(
-          msg.workspaceId,
-          msg.enabled,
-          msg.requestId,
-        );
       default:
-        return undefined;
+        return this.dispatchWorkspaceAgentToolsMessage(msg);
     }
+  }
+
+  private dispatchWorkspaceAgentToolsMessage(
+    msg: SessionInboundMessage,
+  ): Promise<void> | undefined {
+    if (msg.type !== "workspace.agentTools.set.request") return undefined;
+    return this.handleWorkspaceAgentToolsSetRequest(msg.workspaceId, msg.enabled, msg.requestId);
   }
 
   private dispatchWorkspaceSetupMessage(msg: SessionInboundMessage): Promise<void> | undefined {
@@ -4881,6 +4970,12 @@ export class Session {
       case "fs.transfer.cancel":
         this.workspaceFilesSession.handleFileTransferCancel(msg, source);
         this.artifactsSession.handleFileTransferCancel(msg, source);
+        if (source)
+          void this.recordingShares
+            .cancelUpload(msg.requestId, source, true)
+            .catch((error: unknown) =>
+              this.sessionLogger.error({ err: error }, "Recording upload cancellation failed"),
+            );
         return undefined;
       case "project_icon_request":
         return this.workspaceFilesSession.handleProjectIconRequest(msg);
@@ -4893,6 +4988,257 @@ export class Session {
         return undefined;
       default:
         return undefined;
+    }
+  }
+
+  private dispatchRecordingShareMessage(msg: SessionInboundMessage): Promise<void> | undefined {
+    switch (msg.type) {
+      case "recording.share.begin.request":
+        return this.beginRecordingShare(msg);
+      case "recording.share.upload.request":
+        this.uploadRecordingShareSegment(msg);
+        return undefined;
+      case "recording.share.complete.request":
+        return this.completeRecordingShare(msg);
+      case "recording.share.delete.request":
+        return this.deleteRecordingShare(msg);
+      default:
+        return undefined;
+    }
+  }
+
+  private async beginRecordingShare(
+    msg: Extract<SessionInboundMessage, { type: "recording.share.begin.request" }>,
+  ): Promise<void> {
+    if (!this.agentManager.getAgent(msg.recipientAgentId)) {
+      this.emit({
+        type: "recording.share.begin.response",
+        payload: {
+          requestId: msg.requestId,
+          success: false,
+          error: "Recording recipient is unavailable",
+          shareId: null,
+        },
+      });
+      return;
+    }
+    let shareId: string | undefined;
+    const operation = this.delivery.operation(
+      (message) =>
+        message.type === "recording.share.begin.response" &&
+        message.payload.requestId === msg.requestId,
+      () => {
+        if (!shareId) return undefined;
+        this.recordingShareOwners.delete(shareId);
+        this.settleRecordingShareNotice(shareId, null);
+        return this.recordingShares.cancel(shareId);
+      },
+    );
+    try {
+      shareId = await this.recordingShares.begin(
+        operation.source,
+        msg.recipientAgentId,
+        msg.recordingId,
+        msg.manifest,
+        operation.signal,
+        () => this.releaseRecordingOperation(operation),
+      );
+      this.recordingShareOwners.set(shareId, operation);
+      if (msg.notifyRecipient)
+        this.recordingShareNotices.set(shareId, {
+          recipientAgentId: msg.recipientAgentId,
+          recordingId: msg.recordingId,
+          ...msg.notifyRecipient,
+        });
+      operation.emit({
+        type: "recording.share.begin.response",
+        payload: { requestId: msg.requestId, success: true, error: null, shareId },
+      });
+    } catch (error) {
+      operation.emit({
+        type: "recording.share.begin.response",
+        payload: {
+          requestId: msg.requestId,
+          success: false,
+          error: error instanceof Error ? error.message : "Recording share failed",
+          shareId: null,
+        },
+      });
+      await operation.release();
+    }
+  }
+
+  private uploadRecordingShareSegment(
+    msg: Extract<SessionInboundMessage, { type: "recording.share.upload.request" }>,
+  ): void {
+    if (
+      this.workspaceFilesSession.hasTransfer(msg.requestId) ||
+      this.artifactsSession.hasTransfer(msg.requestId)
+    ) {
+      this.emit({
+        type: "recording.share.upload.response",
+        payload: {
+          requestId: msg.requestId,
+          success: false,
+          error: "Transfer identifier is already in use",
+        },
+      });
+      return;
+    }
+    let source: object | undefined;
+    const operation = this.delivery.operation(
+      (message) =>
+        (message.type === "recording.share.upload.response" &&
+          message.payload.requestId === msg.requestId) ||
+        (message.type === "fs.transfer.ack" && message.requestId === msg.requestId),
+      () => (source ? this.recordingShares.cancelUpload(msg.requestId, source) : undefined),
+    );
+    source = operation.source;
+    try {
+      if (
+        this.authorization.hasScope() &&
+        (!source ||
+          !this.scopeResolver.allowsAgentIdSync(
+            this.recordingShares.recipientFor(source, msg.shareId),
+          ))
+      ) {
+        throw new Error("Recording recipient is outside session scope");
+      }
+      this.recordingShares.beginUpload(
+        source,
+        msg.shareId,
+        msg.segmentId,
+        msg.requestId,
+        (error) => {
+          operation.emit({
+            type: "recording.share.upload.response",
+            payload: { requestId: msg.requestId, success: !error, error: error?.message ?? null },
+          });
+          this.releaseRecordingOperation(operation);
+        },
+        (bytesReceived) =>
+          operation.emit({ type: "fs.transfer.ack", requestId: msg.requestId, bytesReceived }),
+      );
+    } catch (error) {
+      operation.emit({
+        type: "recording.share.upload.response",
+        payload: {
+          requestId: msg.requestId,
+          success: false,
+          error: error instanceof Error ? error.message : "Recording upload failed",
+        },
+      });
+      this.releaseRecordingOperation(operation);
+    }
+  }
+
+  /** Prompts the recipient once: with the manifest path, or that the copy failed (null). */
+  private settleRecordingShareNotice(shareId: string, manifestPath: string | null): void {
+    const notice = this.recordingShareNotices.get(shareId);
+    if (!notice) return;
+    this.recordingShareNotices.delete(shareId);
+    void this.agentMessages
+      .enqueue({
+        recipientId: notice.recipientAgentId,
+        text: buildRecordingShareNoticePrompt(notice, manifestPath),
+        source: {
+          kind: "browser-recording",
+          agentId: `browser-recording:${notice.recordingId}`,
+          title: "Browser recording",
+        },
+        activeTurnBehavior: "steer",
+        clearPendingPermissions: false,
+      })
+      .then((receipt) => receipt.dispatched)
+      .catch((error: unknown) =>
+        this.sessionLogger.warn(
+          { err: error, agentId: notice.recipientAgentId, recordingId: notice.recordingId },
+          "Browser recording notice was not delivered",
+        ),
+      );
+  }
+
+  private releaseRecordingOperation(operation: OwnedOperation): void {
+    void operation
+      .release()
+      .catch((failure: unknown) =>
+        this.sessionLogger.error({ err: failure }, "Recording operation cleanup failed"),
+      );
+  }
+
+  private async completeRecordingShare(
+    msg: Extract<SessionInboundMessage, { type: "recording.share.complete.request" }>,
+  ): Promise<void> {
+    try {
+      const source = this.delivery.currentSource;
+      if (!source) throw new Error("Recording share is unavailable");
+      const recipient = this.recordingShares.recipientFor(source, msg.shareId);
+      if (!this.agentManager.getAgent(recipient))
+        throw new Error("Recording recipient is unavailable");
+      if (this.authorization.hasScope() && !this.scopeResolver.allowsAgentIdSync(recipient)) {
+        throw new Error("Recording recipient is outside session scope");
+      }
+      const manifestPath = await this.recordingShares.complete(source, msg.shareId);
+      this.settleRecordingShareNotice(msg.shareId, manifestPath);
+      const owner = this.recordingShareOwners.get(msg.shareId);
+      this.recordingShareOwners.delete(msg.shareId);
+      await owner?.release();
+      this.emit({
+        type: "recording.share.complete.response",
+        payload: { requestId: msg.requestId, success: true, error: null, manifestPath },
+      });
+    } catch (error) {
+      this.emit({
+        type: "recording.share.complete.response",
+        payload: {
+          requestId: msg.requestId,
+          success: false,
+          error: error instanceof Error ? error.message : "Recording completion failed",
+          manifestPath: null,
+        },
+      });
+    }
+  }
+
+  private async deleteRecordingShare(
+    msg: Extract<SessionInboundMessage, { type: "recording.share.delete.request" }>,
+  ): Promise<void> {
+    try {
+      const source = this.delivery.currentSource;
+      const owner = this.recordingShareOwners.get(msg.shareId);
+      let pendingRecipient: string | undefined;
+      if (owner && source) {
+        try {
+          pendingRecipient = this.recordingShares.recipientFor(source, msg.shareId);
+        } catch {
+          /* Completion may have published before a sync error. */
+        }
+      }
+      if (pendingRecipient !== undefined) {
+        if (pendingRecipient !== msg.recipientAgentId)
+          throw new Error("Recording share recipient does not match");
+        this.settleRecordingShareNotice(msg.shareId, null);
+        await this.recordingShares.cancel(msg.shareId);
+      } else {
+        await this.recordingShares.deleteCompleted(msg.shareId, msg.recipientAgentId);
+      }
+      if (owner) {
+        this.recordingShareOwners.delete(msg.shareId);
+        await owner.release();
+      }
+      this.emit({
+        type: "recording.share.delete.response",
+        payload: { requestId: msg.requestId, success: true, error: null },
+      });
+    } catch (error) {
+      this.emit({
+        type: "recording.share.delete.response",
+        payload: {
+          requestId: msg.requestId,
+          success: false,
+          error: error instanceof Error ? error.message : "Recording cleanup failed",
+        },
+      });
     }
   }
 
@@ -5052,6 +5398,10 @@ export class Session {
       return;
     }
     if (binaryFrame.kind === "file_transfer") {
+      if (this.recordingShares.hasUpload(binaryFrame.frame.requestId, source)) {
+        await this.recordingShares.receiveFrame(binaryFrame.frame, source);
+        return;
+      }
       await this.workspaceFilesSession.handleFileTransferFrame(binaryFrame.frame, source);
       return;
     }
@@ -8730,7 +9080,6 @@ export class Session {
       projectRootPath: project.rootPath,
       projectKind: project.kind,
       projectWorktreeLocation: project.worktreeLocation ?? null,
-      projectPrAutomation: project.prAutomation ?? null,
       projectHidden: project.hidden ?? false,
     };
   }
@@ -10326,8 +10675,7 @@ export class Session {
         worktreesRoot: this.worktreesRoot,
         resolveWorktreeLocation: (repoRoot) =>
           resolveProjectWorktreeLocation(this.projectRegistry, repoRoot),
-        createPaseoWorktree: (workflowInput, serviceOptions) =>
-          this.createPaseoWorktree(workflowInput, serviceOptions),
+        createPaseoWorktree: (workflowInput) => this.createPaseoWorktree(workflowInput),
         warmWorkspaceGitData: (workspace) => this.warmWorkspaceGitDataForWorkspace(workspace),
         autoNameWorkspaceBranchForFirstAgent: (autoNameInput) =>
           this.workspaceAutoName.scheduleForWorktree(autoNameInput, {
@@ -12747,6 +13095,9 @@ export class Session {
     this.isCleanedUp = true;
     this.unsubscribeSetupObservation();
     await this.delivery.close();
+    await this.recordingShares.close().catch((error: unknown) => {
+      this.sessionLogger.error({ err: error }, "Recording share cleanup failed");
+    });
 
     if (this.unsubscribeAgentEvents) {
       this.unsubscribeAgentEvents();
@@ -12901,23 +13252,6 @@ function sessionEventCategory(message: SessionOutboundMessage): SessionEventSubs
       return message.type;
     case "status":
       return statusEventCategory(message.payload.status);
-    default:
-      return null;
-  }
-}
-
-function statusEventCategory(
-  status: Extract<SessionOutboundMessage, { type: "status" }>["payload"]["status"],
-): SessionEventSubscription | null {
-  switch (status) {
-    case "server_info":
-      return "status.server_info";
-    case "daemon_config_changed":
-      return "status.daemon_config_changed";
-    case "plugin_catalog_changed":
-      return "status.plugin_catalog_changed";
-    case "plugin_settings_changed":
-      return "status.plugin_settings_changed";
     default:
       return null;
   }
