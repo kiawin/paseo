@@ -192,19 +192,19 @@ describe("paseo daemon bootstrap", () => {
   );
 
   test("re-probes a waiting Tailscale listener immediately on getDaemonStatus", async () => {
-    const blocker = createNetServer().listen(0, "127.0.0.2");
-    await once(blocker, "listening");
-    const bound = blocker.address();
-    if (!bound || typeof bound === "string") throw new Error("Expected TCP");
-    const address = `127.0.0.2:${bound.port}`;
     const daemon = await createTestPaseoDaemon({
       relayEnabled: false,
-      listenPort: bound.port,
       getTailscaleNetwork: () => ({ addresses: ["127.0.0.2"], otherAddresses: new Set() }),
     });
+    const address = `127.0.0.2:${daemon.port}`;
+    const blocker = createNetServer();
     const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
 
     try {
+      // Reserve the daemon's port on its own address first. An ephemeral port picked
+      // on the Tailscale address can already be in use on the daemon's address.
+      blocker.listen(daemon.port, "127.0.0.2");
+      await once(blocker, "listening");
       const configPath = path.join(daemon.paseoHome, "config.json");
       await writeFile(
         configPath,

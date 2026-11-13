@@ -35,12 +35,15 @@ interface BrowserStoreState extends BrowserIndexState {
     initialUrl?: string;
     routingMode?: BrowserRoutingMode;
     profileSlug?: string;
+    browserId?: string;
   }) => string;
   updateBrowser: (browserId: string, patch: BrowserRecordPatch) => void;
   setBrowserViewport: (browserId: string, viewport: BrowserViewport) => void;
   setBrowserRoutingMode: (browserId: string, routingMode: BrowserRoutingMode) => void;
   removeBrowser: (browserId: string) => void;
 }
+
+export class BrowserIdAlreadyExistsError extends Error {}
 
 function createBrowserId(): string {
   let browserId: string;
@@ -58,7 +61,12 @@ export const useBrowserStore = create<BrowserStoreState>()(
     (set) => ({
       browsersById: {},
       createBrowser: (input) => {
-        const browserId = createBrowserId();
+        const browserId = input?.browserId
+          ? BrowserAutomationBrowserIdSchema.parse(input.browserId)
+          : createBrowserId();
+        if (useBrowserStore.getState().browsersById[browserId]) {
+          throw new BrowserIdAlreadyExistsError("Browser ID already exists");
+        }
         const record = createBrowserRecord({
           browserId,
           initialUrl: input?.initialUrl,
@@ -113,6 +121,7 @@ export function createWorkspaceBrowser(input?: {
   initialUrl?: string;
   routingMode?: BrowserRoutingMode;
   profileSlug?: string;
+  browserId?: string;
 }): {
   browserId: string;
   url: string;
