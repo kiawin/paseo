@@ -29,6 +29,7 @@ function toQueuedMessageSender(source: PersistedQueuedMessage["source"]): Queued
   if (!source) return { kind: "user" };
   switch (source.kind) {
     case "agent-message":
+    case "browser-recording":
     case "forge-event":
       return toAgentMessageSender(source);
     case "agent-notification":
