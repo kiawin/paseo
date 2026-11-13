@@ -3,6 +3,7 @@ import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
+import { RecordingShareStore } from "./recording-share/store.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
 import {
   createFinishSubscriptions,
@@ -482,6 +483,7 @@ export interface PaseoDaemonDependencies {
   hubRelationshipClock?: HubRelationshipClock;
   hubRelationshipRetryPolicy?: HubRelationshipRetryPolicy;
   createHubDaemonId?: () => string;
+  onWebSocketServerReady?: (server: VoiceAssistantWebSocketServer) => void;
   serverFeatureOverrides?: {
     daemonStatusRpc?: boolean;
     relayConfig?: boolean;
@@ -755,7 +757,9 @@ async function assemblePaseoDaemon({
     logger.error({ err: error }, "Failed to maintain orchestration skills at startup");
   });
   const browserToolsPolicy = new DaemonConfigBrowserToolsPolicy(daemonConfigStore);
-  const browserToolsBroker = new BrowserToolsBroker({});
+  const browserToolsBroker = new BrowserToolsBroker({
+    isEnabled: () => browserToolsPolicy.isEnabled(),
+  });
   const tunnelManager = new TunnelManager({ logger });
   const pluginRuntime: PluginService = new PluginService(logger, daemonConfigStore, daemonVersion, {
     tunnelManager,
@@ -1222,6 +1226,9 @@ async function assemblePaseoDaemon({
     logger,
   });
   await workspaceLabelService.initialize();
+  await new RecordingShareStore(config.paseoHome).recover().catch((error: unknown) => {
+    logger.error({ err: error }, "Recording share recovery failed");
+  });
   await artifactStore.initialize();
   subscribeArtifactCascade(projectRegistry, artifactStore);
   await noteStore.initialize();
@@ -1391,7 +1398,7 @@ async function assemblePaseoDaemon({
         worktreesRoot: config.worktreesRoot,
         resolveWorktreeLocation: (repoRoot) =>
           resolveProjectWorktreeLocation(projectRegistry, repoRoot),
-        createPaseoWorktree: async (workflowInput, workflowOptions) => {
+        createPaseoWorktree: async (workflowInput) => {
           return createRegisteredPaseoWorktree(workflowInput, {
             lifecycle: pluginRuntime,
             worktreeManagers: pluginRuntime,
@@ -1892,16 +1899,6 @@ async function assemblePaseoDaemon({
       return { handler };
     };
 
-    const parseQueryCallerAgentId = (raw: unknown): string | undefined => {
-      if (typeof raw === "string") return raw;
-      if (Array.isArray(raw)) {
-        const strings = raw.filter((value): value is string => typeof value === "string");
-        if (strings.length === 0) return undefined;
-        return new Set(strings).size === 1 ? strings[0] : strings.join(",");
-      }
-      return undefined;
-    };
-
     const runAgentMcpRequest = async (
       req: express.Request,
       res: express.Response,
@@ -1942,6 +1939,18 @@ async function assemblePaseoDaemon({
       if (!mcpEnabled && !isActiveLoopbackVoiceRequest) {
         res.status(404).json({ error: "Agent MCP endpoint disabled" });
         return;
+      }
+      if (config.mcpDebug) {
+        logger.debug(
+          {
+            method: req.method,
+            url: req.originalUrl,
+            sessionId: req.header("mcp-session-id"),
+            authorization: req.header("authorization") ? MCP_DEBUG_SECRET : undefined,
+            body: describeMcpDebugPayload(req.body),
+          },
+          "Agent MCP request",
+        );
       }
       if (req.method === "POST" && !req.is("application/json")) {
         res.status(415).json({ error: "Unsupported media type" });
@@ -2206,6 +2215,7 @@ async function assemblePaseoDaemon({
             await changeRequestWatches.start();
             await listeners.apply(config.listen);
             wsServer.beginAcceptingConnections();
+            dependencies.onWebSocketServerReady?.(wsServer);
             const relaySecurityLogger = logger.child({ module: "relay-security" });
             relayRuntime = createRelayRuntime({
               config: {

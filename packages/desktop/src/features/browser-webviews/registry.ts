@@ -7,6 +7,8 @@ export interface BrowserWorkspaceRegistration extends BrowserWorkspaceScope {
   browserId: string;
 }
 
+export { BrowserRecordingCoordinator } from "../browser-recording/coordinator.js";
+
 export interface BrowserWebContentsRegistration {
   browserId: string;
   hostWebContentsId: number;
