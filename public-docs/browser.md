@@ -66,7 +66,7 @@ The primary inspection tool is `browser_snapshot`, which returns the page as an 
 
 Interactive elements carry refs such as `@e2` and `@e3`. The agent passes those refs to `browser_click`, `browser_fill`, and other interaction tools. Refs belong to the latest snapshot of that tab and expire when the page changes, so a stale ref returns an error instead of acting on the wrong element.
 
-For visual details that the accessibility tree does not capture, agents use `browser_screenshot`. For runtime diagnostics, `browser_logs` returns console messages and network timing. All 23 `browser_*` tools, parameters, and error codes are documented in the [MCP browser tools reference](/docs/reference/mcp#browser-tools).
+For visual details that the accessibility tree does not capture, agents use `browser_screenshot`. For runtime diagnostics, `browser_logs` returns console messages and network timing. All 25 `browser_*` tools, parameters, and error codes are documented in the [MCP browser tools reference](/docs/reference/mcp#browser-tools).
 
 ## Security boundaries
 
@@ -83,3 +83,14 @@ Use Paseo's built-in browser when:
 - **You want zero extra setup:** browser tools are built into Paseo with no separate MCP server or CLI to install.
 
 Choose standalone tools such as Playwright or `agent-browser` when browser work runs on its own, such as headless CI runs, an existing automated test suite, or browser automation not tied to a desktop Paseo session.
+
+## Recording {#recording}
+
+| Tool                   | Arguments           | Purpose                                                                                                                            |
+| ---------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `browser_record_start` | `browserId, audio?` | Start recording the tab, and the tabs and popups it opens: video, network traffic, navigations and interactions.                   |
+| `browser_record_stop`  | `browserId`         | Stop the recording and start copying it to the agent's host. Paseo then messages the agent with the manifest path, or the failure. |
+
+Agents record QA evidence with these tools. The desktop app records, so the browser host must be Paseo Desktop. A recording can contain cookies, access tokens and private data, and enabling browser tools lets agents record without asking each time. The toolbar shows when a recording is active.
+
+An agent can stop only a recording it started. Stop any recording yourself from the browser toolbar. Each copy appears under the recording in **Recordings**, where you can remove it. Agents without MCP use the same commands through `paseo browser tabs` and `paseo browser record start|stop <browserId>`.

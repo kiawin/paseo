@@ -293,7 +293,7 @@ function addHostProjects(
         workspaces: [],
         customIconRevision: placement.customIconRevision,
         worktreeSupport: placement.worktreeSupport,
-        worktreeLocation: customName?.worktreeLocation ?? null,
+        ...hostProjectSettings(customName),
         iconRevision: placement.iconRevision,
         projectRoot: repoRootByProjectId.get(projectId) ?? "",
       });
