@@ -444,7 +444,6 @@ function createNoopProjectRegistry(): ProjectRegistry {
       projectKey: input.projectKey ?? null,
       customName: null,
       worktreeLocation: null,
-      prAutomation: null,
       hidden: false,
       customIconRevision: null,
       createdAt: input.timestamp,
@@ -2602,6 +2601,8 @@ export class VoiceAssistantWebSocketServer {
           ? { frameCodecs: this.frameCodecs.map((codec) => codec.id) }
           : {}),
         agentContextUsage: true,
+        recordingShare: true,
+        browserRecording: true,
         agentRequestReceipts: true,
         workspaceRequestReceipts: true,
         creationLifecycle: true,

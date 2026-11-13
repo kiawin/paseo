@@ -233,6 +233,12 @@ const COMMAND_MANIFEST: readonly CommandManifestEntry[] = [
     load: async () => (await import("./commands/hub/index.js")).createHubCommand(),
   },
   {
+    name: "browser",
+    args: [],
+    description: "Use Paseo browser tabs",
+    load: async () => (await import("./commands/browser/index.js")).createBrowserCommand(),
+  },
+  {
     name: "terminal",
     args: [],
     description: "Manage workspace terminals",
