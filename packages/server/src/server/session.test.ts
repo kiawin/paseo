@@ -36,10 +36,15 @@ import {
   type FileTransferFrame,
 } from "@getpaseo/protocol/binary-frames/index";
 import { Session } from "./session.js";
-import { createAgentQueueBackend, type AgentQueueBackend } from "./session/agent-queue-source.js";
+import {
+  createAgentQueueBackend,
+  toQueuedAgentMessagePayload,
+  type AgentQueueBackend,
+} from "./session/agent-queue-source.js";
 import {
   createAgentMessageDelivery,
   createMemoryAgentMessageQueueStore,
+  type PersistedQueuedMessage,
 } from "./agent/agent-messages/index.js";
 import { MessageReceipts } from "./message-receipts/index.js";
 import {
@@ -85,6 +90,42 @@ import {
 } from "../services/github-service.js";
 import type { CheckDetails, ForgeService } from "../services/forge-service.js";
 import type { GitHubPullRequestStatusFacts } from "../services/github-facts.js";
+
+describe("agent queue wire projection", () => {
+  function queueRecord(source: PersistedQueuedMessage["source"]): PersistedQueuedMessage {
+    return {
+      id: "message-1",
+      recipientId: "recipient",
+      seq: 1,
+      enqueuedAt: "2026-12-01T00:00:00.000Z",
+      text: "Hello",
+      attachments: [],
+      source,
+      unarchive: false,
+      clearPendingPermissions: false,
+      urgency: null,
+      held: false,
+      state: "queued",
+    };
+  }
+
+  test.each([
+    {
+      source: {
+        kind: "browser-recording",
+        agentId: "browser-recording:recording-1",
+        title: "Browser recording",
+      },
+      expected: {
+        kind: "agent_message",
+        agentId: "browser-recording:recording-1",
+        title: "Browser recording",
+      },
+    },
+  ] as const)("maps $source.kind to a compatible sender", ({ source, expected }) => {
+    expect(toQueuedAgentMessagePayload(queueRecord(source)).sender).toEqual(expected);
+  });
+});
 
 interface SessionHandlerInternals {
   interruptAgentIfRunning(agentId: string): Promise<void>;

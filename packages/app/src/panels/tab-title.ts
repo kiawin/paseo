@@ -72,6 +72,24 @@ export function readTabTitle({ serverId, workspaceId, target }: TabTitleInput): 
       return i18n.t("workspace.setup.descriptor.label");
     case "commit_diff":
       return commitDiffTabLabel(target.sha);
+    default:
+      return readAdditionalPanelTitle(target);
+  }
+}
+
+function readAdditionalPanelTitle(target: WorkspaceTabTarget): string {
+  switch (target.kind) {
+    case "artifacts":
+    case "artifact":
+      return i18n.t("panels.artifacts.label");
+    case "notes":
+    case "note":
+    case "note_draft":
+      return i18n.t("panels.notes.label");
+    case "recordings":
+      return i18n.t("panels.recordings.label");
+    default:
+      return "";
   }
 }
 
