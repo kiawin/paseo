@@ -72,7 +72,6 @@ import { useNavigateToImportedAgent } from "@/hooks/use-import-session";
 import { useToast } from "@/contexts/toast-context";
 import { useOpenOutsideWorkspaceFolder } from "@/workspace/open-in-file-manager/outside-folder";
 import { useWorktreeRemoval } from "@/workspace/use-worktree-removal";
-import { getOrCreateClientId } from "@/utils/client-id";
 import { selectIsAgentListOpen, usePanelStore } from "@/stores/panel-store";
 import { toggleDesktopSidebarsWithCheckoutIntent } from "@/utils/desktop-sidebar-toggle";
 import {
@@ -131,9 +130,7 @@ import { useWorkspace } from "@/stores/session-store-hooks";
 import type { CheckoutStatusPayload } from "@/git/use-status-query";
 import { useWorkspaceArchiveUndoRunning } from "@/workspace/archive-undo";
 import { useStableEvent } from "@/hooks/use-stable-event";
-<<<<<<< HEAD
-import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webviews";
-import { createWorkspaceBrowser, getBrowserRecord, useBrowserStore } from "@/desktop/browser/store";
+import { createWorkspaceBrowser, getBrowserRecord } from "@/desktop/browser/store";
 import { useOpenUrlInWorkspaceBrowserTab } from "@/desktop/browser/open-in-workspace";
 import { getDesktopHost } from "@/desktop/host";
 import { buildProviderCommand } from "@/utils/provider-command-templates";
@@ -1885,8 +1882,8 @@ function WorkspaceScreenContent({
 
   const openUrlInBrowserTab = useOpenUrlInWorkspaceBrowserTab(persistenceKey);
   const handleOpenUrlInBrowserTab = useCallback(
-    (url: string, request?: { sourceBrowserId?: string }) => {
-      if (!request?.sourceBrowserId) {
+    (url: string, request?: { sourceBrowserId: string; browserId?: string }) => {
+      if (!request) {
         openUrlInBrowserTab?.(url);
         return;
       }
@@ -1894,6 +1891,7 @@ function WorkspaceScreenContent({
       const sourceRecord = getBrowserRecord(request.sourceBrowserId);
       const { browserId } = createWorkspaceBrowser({
         initialUrl: url,
+        browserId: request.browserId,
         profileSlug: sourceRecord?.profileSlug,
         ...(sourceRecord?.routingMode ? { routingMode: sourceRecord.routingMode } : {}),
       });

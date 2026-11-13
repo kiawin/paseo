@@ -25,16 +25,24 @@ const agentNotificationSourceSchema = z.object({
   title: z.string().min(1).optional(),
   event: z.enum(["finished", "errored", "permission-required", "closed"]),
 });
+const browserRecordingSourceSchema = z.object({
+  kind: z.literal("browser-recording"),
+  agentId: agentIdSchema,
+  serverId: z.string().min(1).optional(),
+  title: z.string().min(1).optional(),
+});
 /** Senders a delivery names. A schedule fire is marked by the schedule module alone. */
 export const agentPromptSourceSchema = z.discriminatedUnion("kind", [
   changeRequestSourceSchema,
   agentMessageSourceSchema,
   agentNotificationSourceSchema,
+  browserRecordingSourceSchema,
 ]);
 const markedSourceSchema = z.discriminatedUnion("kind", [
   changeRequestSourceSchema,
   agentMessageSourceSchema,
   agentNotificationSourceSchema,
+  browserRecordingSourceSchema,
   z.object({ kind: z.literal("schedule") }),
 ]);
 export type AgentPromptSource = z.infer<typeof agentPromptSourceSchema>;
@@ -381,10 +389,18 @@ function projectAgentMessage(
         error: null,
         detail: { type: "plain_text", text: message.text, icon: "bot" },
       };
+    default:
+      return item;
   }
 }
 
 /** Mark a schedule fire so the receiving agent reads it as daemon context, not a user turn. */
 export function formatSystemNotificationPrompt(body: string): string {
   return formatAgentMessage({ id: randomUUID(), source: { kind: "schedule" }, text: body });
+}
+
+const SYSTEM_ENVELOPE_PATTERN = /^<paseo-system>\n[\s\S]*\n<\/paseo-system>$/;
+
+export function isSystemInjectedEnvelope(text: string): boolean {
+  return SYSTEM_ENVELOPE_PATTERN.test(text);
 }

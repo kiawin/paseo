@@ -186,7 +186,7 @@ describe("daemon.tools config resolution and backward compatibility", () => {
     expect(store.get().browserTools.enabled).toBe(true);
     expect(browserPolicy.isEnabled()).toBe(true);
 
-    // Turning master switch off disables browser policy while preserving saved group selections.
+    // Browser availability follows its group even while agent tool injection is disabled.
     await store.patch({ tools: { enabled: false } });
     expect(store.get().tools).toEqual({
       enabled: false,
@@ -198,7 +198,7 @@ describe("daemon.tools config resolution and backward compatibility", () => {
       },
     });
     expect(store.get().mcp.injectIntoAgents).toBe(false);
-    expect(browserPolicy.isEnabled()).toBe(false);
+    expect(browserPolicy.isEnabled()).toBe(true);
 
     // Turning master switch back on restores saved group selections.
     await store.patch({ tools: { enabled: true } });

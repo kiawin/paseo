@@ -12,16 +12,25 @@ export type AgentQueueBackend = MemoryCollectionBackend<
   { held: boolean }
 >;
 
+function toAgentMessageSender(source: {
+  agentId: string;
+  serverId?: string;
+  title?: string;
+}): QueuedMessageSender {
+  return {
+    kind: "agent_message",
+    agentId: source.agentId,
+    ...(source.serverId ? { serverId: source.serverId } : {}),
+    ...(source.title ? { title: source.title } : {}),
+  };
+}
+
 function toQueuedMessageSender(source: PersistedQueuedMessage["source"]): QueuedMessageSender {
   if (!source) return { kind: "user" };
   switch (source.kind) {
     case "agent-message":
-      return {
-        kind: "agent_message",
-        agentId: source.agentId,
-        ...(source.serverId ? { serverId: source.serverId } : {}),
-        ...(source.title ? { title: source.title } : {}),
-      };
+    case "browser-recording":
+      return toAgentMessageSender(source);
     case "agent-notification":
       return {
         kind: "agent_notification",
