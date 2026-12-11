@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const requireFromTest = createRequire(import.meta.url);
@@ -93,6 +93,42 @@ function createFakeMacBundle(options: {
 }
 
 describe("desktop packaging", () => {
+  it.each([null, undefined, "Developer ID Application: Paseo", "-"])(
+    "skips signed smoke only for explicit macOS identity=null (identity=%s)",
+    async (identity) => {
+      const smoke = requireFromTest(join(packageRoot, "e2e", "packaged-app-smoke.js"));
+      const smokeSpy = vi
+        .spyOn(smoke, "smokePackagedDesktopApp")
+        .mockRejectedValue(new Error("signed smoke failed"));
+      const hookPath = requireFromTest.resolve(join(packageRoot, "scripts", "after-sign.js"));
+      const previousHook = requireFromTest.cache[hookPath];
+      const previousSmokeEnv = process.env.PASEO_DESKTOP_SMOKE;
+      process.env.PASEO_DESKTOP_SMOKE = "1";
+      delete requireFromTest.cache[hookPath];
+      try {
+        const { default: afterSign } = requireFromTest(hookPath);
+        const result = afterSign({
+          electronPlatformName: "darwin",
+          appOutDir: "/tmp/release/mac",
+          packager: { platformSpecificBuildOptions: { identity } },
+        });
+        if (identity === null) {
+          await expect(result).resolves.toBeUndefined();
+          expect(smokeSpy).not.toHaveBeenCalled();
+        } else {
+          await expect(result).rejects.toThrow("signed smoke failed");
+          expect(smokeSpy).toHaveBeenCalledWith({ appPath: "/tmp/release/mac/Paseo.app" });
+        }
+      } finally {
+        smokeSpy.mockRestore();
+        if (previousHook) requireFromTest.cache[hookPath] = previousHook;
+        else delete requireFromTest.cache[hookPath];
+        if (previousSmokeEnv === undefined) delete process.env.PASEO_DESKTOP_SMOKE;
+        else process.env.PASEO_DESKTOP_SMOKE = previousSmokeEnv;
+      }
+    },
+  );
+
   it("uses an Electron runtime whose Squirrel handoff explicitly wakes ShipIt", () => {
     const pkg = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as {
       devDependencies?: Record<string, string>;
